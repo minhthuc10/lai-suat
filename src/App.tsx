@@ -5,8 +5,10 @@ import {
   Delete02Icon,
   Download04Icon,
   HelpCircleIcon,
+  Moon02Icon,
   RotateLeft01Icon,
   SmartPhone01Icon,
+  Sun03Icon,
   TableIcon,
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
@@ -47,6 +49,7 @@ import { GlassSelect } from '@/components/liquid-glass/glass-select'
 import { GlassTabs } from '@/components/liquid-glass/glass-tabs'
 import { GlassToaster, toast } from '@/components/liquid-glass/glass-toast'
 import { usePwaInstall } from '@/hooks/usePwaInstall'
+import { useTheme } from '@/hooks/useTheme'
 import {
   calculateLoan,
   DEFAULT_LOAN_INPUT,
@@ -172,6 +175,7 @@ function parsePrincipalDigits(text: string): number {
 }
 
 export function App() {
+  const { isDark, toggleTheme } = useTheme()
   const [input, setInput] = useState<LoanInput>(loadStoredInput)
   const [principalText, setPrincipalText] = useState(() => formatPrincipalDigits(loadStoredInput().principal))
   const [termUnit, setTermUnit] = useState<'months' | 'years'>(() =>
@@ -312,11 +316,12 @@ export function App() {
   const sliderPrincipalMax = Math.max(5_000_000_000, Math.ceil(input.principal / 1_000_000_000) * 1_000_000_000)
   const termDisplayValue =
     termUnit === 'years' ? Math.max(1, Math.round(input.termMonths / 12)) : input.termMonths
+  const controlTheme = isDark ? 'dark' : 'light'
 
   return (
     <div className="pwa-safe-top pwa-safe-bottom grid min-h-dvh grid-rows-[auto_minmax(0,1fr)] bg-[var(--surface-canvas)] text-[var(--ink-primary)] lg:h-dvh lg:overflow-hidden">
       {/* Top Toolbar: single consistent 40px (md) glass control row */}
-      <header className="relative z-20 border-b border-slate-900/8 bg-white/80 px-3 py-2.5 backdrop-blur-md sm:px-5">
+      <header className="relative z-20 border-b border-slate-300/80 bg-white/95 px-3 py-2.5 backdrop-blur-md sm:px-5 dark:border-slate-700/80 dark:bg-[#0e1b28]/95">
         <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-2.5">
           {/* App Brand + Offline PWA Status (plain element, never GlassBadge) */}
           <div className="flex items-center gap-2.5">
@@ -325,14 +330,14 @@ export function App() {
               alt=""
               width={36}
               height={36}
-              className="size-9 rounded-xl border border-slate-900/10 object-cover shadow-xs"
+              className="size-9 rounded-xl border border-slate-300 object-cover shadow-xs dark:border-slate-600"
             />
             <div>
               <div className="flex items-center gap-2">
-                <h1 className="text-sm font-bold tracking-tight text-slate-950 sm:text-base">
+                <h1 className="text-sm font-bold tracking-tight text-slate-950 sm:text-base dark:text-white">
                   Lãi Suất
                 </h1>
-                <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-600">
+                <span className="inline-flex items-center gap-1 rounded-full border border-slate-300/80 bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-700 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200">
                   <span
                     className={`h-1.5 w-1.5 rounded-full ${
                       isOnline ? (offlineReady ? 'bg-emerald-500' : 'bg-teal-500') : 'bg-amber-500'
@@ -341,7 +346,7 @@ export function App() {
                   {!isOnline ? 'Ngoại tuyến' : offlineReady ? 'Sẵn sàng offline' : 'PWA'}
                 </span>
               </div>
-              <p className="hidden text-[11px] text-slate-500 sm:block">
+              <p className="hidden text-[11px] font-medium text-slate-600 sm:block dark:text-slate-300">
                 Tính dư nợ, lãi suất ưu đãi &amp; lịch trả góp hàng tháng
               </p>
             </div>
@@ -361,33 +366,46 @@ export function App() {
             />
           </div>
 
-          {/* Trailing Actions: Help Popover + Grouped Actions + Optional PWA Install */}
+          {/* Trailing Actions: Light/Dark Theme Switcher + Help Popover + Grouped Actions + Optional PWA Install */}
           <div className="order-2 flex items-center gap-2 md:order-3">
+            <GlassButton
+              id="btn-theme-toggle"
+              size="md"
+              material="tinted"
+              className="bg-slate-100 text-slate-900 ring-1 ring-slate-300/80 dark:bg-slate-800 dark:text-amber-200 dark:ring-slate-600"
+              icon={<HugeiconsIcon icon={isDark ? Sun03Icon : Moon02Icon} />}
+              iconPosition="start"
+              aria-label={isDark ? 'Chuyển sang giao diện sáng' : 'Chuyển sang giao diện tối'}
+              onClick={toggleTheme}
+            >
+              <span className="hidden sm:inline">{isDark ? 'Sáng' : 'Tối'}</span>
+            </GlassButton>
+
             <GlassPopover>
               <GlassPopoverTrigger
                 aria-label="Giải thích công thức tính lãi"
-                className="h-10 px-3 text-xs font-medium text-slate-800"
+                className="h-10 px-3 text-xs font-semibold text-slate-900 dark:text-slate-100"
               >
                 <HugeiconsIcon icon={HelpCircleIcon} />
                 <span className="hidden sm:inline">Công thức</span>
               </GlassPopoverTrigger>
               <GlassPopoverContent over="edge" side="bottom" align="end" className="w-80 rounded-[24px] p-4">
-                <GlassPopoverTitle className="text-sm font-semibold">
+                <GlassPopoverTitle className="text-sm font-bold">
                   Công thức tính dư nợ &amp; 3 cột lãi suất
                 </GlassPopoverTitle>
                 <GlassPopoverDescription className="mt-1 text-xs leading-relaxed">
                   <strong>Lãi suất phải trả</strong> = Lãi suất cố định − Lãi suất được ưu đãi.
                 </GlassPopoverDescription>
-                <div className="mt-2.5 space-y-2 text-xs leading-relaxed text-slate-700">
-                  <div className="rounded-xl bg-black/5 p-2.5">
-                    <p className="font-semibold text-slate-900">1. Dư nợ giảm dần</p>
-                    <p className="mt-0.5">
+                <div className="mt-2.5 space-y-2 text-xs leading-relaxed">
+                  <div className="rounded-xl bg-black/8 p-2.5 dark:bg-white/10">
+                    <p className="font-bold">1. Dư nợ giảm dần</p>
+                    <p className="mt-0.5 opacity-90">
                       Tiền lãi mỗi tháng = <strong>Dư nợ đầu kỳ</strong> × (LS phải trả / 12). Dư nợ giảm dần sau mỗi kỳ nên tiền lãi giảm theo.
                     </p>
                   </div>
-                  <div className="rounded-xl bg-black/5 p-2.5">
-                    <p className="font-semibold text-slate-900">2. Dư nợ gốc (Lãi phẳng)</p>
-                    <p className="mt-0.5">
+                  <div className="rounded-xl bg-black/8 p-2.5 dark:bg-white/10">
+                    <p className="font-bold">2. Dư nợ gốc (Lãi phẳng)</p>
+                    <p className="mt-0.5 opacity-90">
                       Tiền lãi mỗi tháng = <strong>Số tiền vay ban đầu</strong> × (LS phải trả / 12), giữ cố định trong suốt thời gian hưởng cùng một mức lãi suất.
                     </p>
                   </div>
@@ -400,24 +418,19 @@ export function App() {
               </GlassPopoverContent>
             </GlassPopover>
 
-            <GlassButtonGroup aria-label="Công cụ khoản vay" size="md">
-              <GlassButtonGroupItem
-                aria-label="Lưu phương án vay"
-                onClick={openSaveDialog}
-              >
+            <GlassButtonGroup
+              aria-label="Công cụ khoản vay"
+              size="md"
+              className="bg-slate-100 text-slate-900 dark:bg-slate-800 dark:text-slate-100"
+            >
+              <GlassButtonGroupItem aria-label="Lưu phương án vay" onClick={openSaveDialog}>
                 <HugeiconsIcon icon={BookmarkAdd01Icon} />
               </GlassButtonGroupItem>
-              <GlassButtonGroupItem
-                aria-label="Xuất lịch trả nợ CSV"
-                onClick={handleExportCsv}
-              >
+              <GlassButtonGroupItem aria-label="Xuất lịch trả nợ CSV" onClick={handleExportCsv}>
                 <HugeiconsIcon icon={Download04Icon} />
               </GlassButtonGroupItem>
               <GlassButtonGroupSeparator />
-              <GlassButtonGroupItem
-                aria-label="Đặt lại thông số mặc định"
-                onClick={handleReset}
-              >
+              <GlassButtonGroupItem aria-label="Đặt lại thông số mặc định" onClick={handleReset}>
                 <HugeiconsIcon icon={RotateLeft01Icon} />
               </GlassButtonGroupItem>
             </GlassButtonGroup>
@@ -426,7 +439,7 @@ export function App() {
               <GlassButton
                 size="md"
                 material="tinted"
-                className="bg-teal-700 text-white"
+                className="bg-teal-700 text-white dark:bg-teal-500 dark:text-slate-950"
                 icon={<HugeiconsIcon icon={SmartPhone01Icon} />}
                 iconPosition="start"
                 onClick={() => {
@@ -443,14 +456,17 @@ export function App() {
       {/* Main Responsive Split Workspace */}
       <main className="mx-auto grid w-full max-w-[1600px] min-h-0 grid-cols-1 gap-3 p-3 sm:p-4 lg:grid-cols-[430px_minmax(0,1fr)]">
         {/* Left Panel: Loan Inputs & 3-Column Interest Rate Controls */}
-        <aside className="panel-scroll flex flex-col gap-3 rounded-[26px] border border-slate-900/8 bg-white/92 p-3.5 shadow-xs lg:min-h-0 lg:overflow-auto">
+        <aside className="panel-scroll flex flex-col gap-3 rounded-[26px] border border-slate-300/80 bg-white p-3.5 shadow-sm lg:min-h-0 lg:overflow-auto dark:border-slate-700/80 dark:bg-[#0e1b28]">
           {/* Principal Input + Slider */}
-          <div className="space-y-2.5 rounded-2xl border border-slate-900/8 bg-slate-50/90 p-3.5">
+          <div className="space-y-2.5 rounded-2xl border border-slate-300/80 bg-slate-100/90 p-3.5 dark:border-slate-700/80 dark:bg-[#132334]">
             <div className="flex items-baseline justify-between gap-2">
-              <label htmlFor="input-principal" className="text-xs font-semibold tracking-wider text-slate-800 uppercase">
+              <label
+                htmlFor="input-principal"
+                className="text-xs font-bold tracking-wider text-slate-900 uppercase dark:text-slate-100"
+              >
                 Số tiền vay
               </label>
-              <span className="font-mono text-xs font-semibold tabular-nums text-teal-800">
+              <span className="font-mono text-xs font-bold tabular-nums text-teal-800 dark:text-teal-300">
                 {formatVNDCompact(input.principal)}
               </span>
             </div>
@@ -460,12 +476,12 @@ export function App() {
                 id="input-principal"
                 size="md"
                 material="tinted"
-                className="w-full bg-white text-slate-950"
-                inputClassName="font-mono text-base font-semibold tabular-nums"
+                className="w-full bg-white text-slate-950 ring-1 ring-slate-300/90 dark:bg-[#0b1622] dark:text-white dark:ring-slate-600/80"
+                inputClassName="font-mono text-base font-bold tabular-nums text-slate-950 dark:text-white"
                 type="text"
                 inputMode="numeric"
                 clearable={false}
-                end={<span className="text-xs font-semibold text-slate-400">VND</span>}
+                end={<span className="text-xs font-bold text-slate-600 dark:text-slate-300">VND</span>}
                 value={principalText}
                 onValueChange={handlePrincipalInputChange}
                 placeholder="1.500.000.000"
@@ -477,7 +493,8 @@ export function App() {
               label=""
               showValue={false}
               size="sm"
-              color="#0f766e"
+              color={isDark ? '#14b8a6' : '#0f766e'}
+              theme={controlTheme}
               min={50_000_000}
               max={sliderPrincipalMax}
               step={50_000_000}
@@ -491,10 +508,10 @@ export function App() {
                   key={item.value}
                   type="button"
                   onClick={() => patchInput({ principal: item.value })}
-                  className={`rounded-full px-2.5 py-1 text-[11px] font-medium tabular-nums transition-colors ${
+                  className={`rounded-full px-2.5 py-1 text-[11px] font-semibold tabular-nums transition-colors ${
                     input.principal === item.value
-                      ? 'bg-teal-700 text-white'
-                      : 'bg-white text-slate-600 ring-1 ring-slate-900/8 hover:bg-slate-100'
+                      ? 'bg-teal-700 text-white dark:bg-teal-400 dark:text-slate-950'
+                      : 'bg-white text-slate-800 ring-1 ring-slate-300 hover:bg-slate-200/70 dark:bg-[#0b1622] dark:text-slate-200 dark:ring-slate-600 dark:hover:bg-slate-800'
                   }`}
                 >
                   {item.label}
@@ -507,13 +524,14 @@ export function App() {
           <RateInputSection
             input={input}
             totalInterestSaved={result.totalInterestSaved}
+            isDark={isDark}
             onChange={patchInput}
           />
 
           {/* Loan Term + Start Month */}
-          <div className="space-y-3 rounded-2xl border border-slate-900/8 bg-slate-50/90 p-3.5">
+          <div className="space-y-3 rounded-2xl border border-slate-300/80 bg-slate-100/90 p-3.5 dark:border-slate-700/80 dark:bg-[#132334]">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold tracking-wider text-slate-800 uppercase">
+              <span className="text-xs font-bold tracking-wider text-slate-900 uppercase dark:text-slate-100">
                 Thời hạn vay
               </span>
               <GlassTabs
@@ -530,21 +548,21 @@ export function App() {
 
             <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
               <Field name="term" className="flex flex-col gap-1.5">
-                <FieldLabel className="text-[11px] font-semibold text-slate-600">
+                <FieldLabel className="text-[11px] font-bold text-slate-800 dark:text-slate-200">
                   Số {termUnit === 'years' ? 'năm' : 'tháng'} vay
                 </FieldLabel>
                 <GlassInput
                   id="input-term"
                   size="md"
                   material="tinted"
-                  className="w-full bg-white text-slate-950"
-                  inputClassName="font-mono font-semibold tabular-nums"
+                  className="w-full bg-white text-slate-950 ring-1 ring-slate-300/90 dark:bg-[#0b1622] dark:text-white dark:ring-slate-600/80"
+                  inputClassName="font-mono font-bold tabular-nums text-slate-950 dark:text-white"
                   type="number"
                   min={1}
                   max={termUnit === 'years' ? 40 : 480}
                   clearable={false}
                   end={
-                    <span className="text-[11px] font-medium text-slate-400">
+                    <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
                       {termUnit === 'years' ? 'năm' : 'tháng'}
                     </span>
                   }
@@ -559,15 +577,15 @@ export function App() {
               </Field>
 
               <Field name="startMonth" className="flex flex-col gap-1.5">
-                <FieldLabel className="text-[11px] font-semibold text-slate-600">
+                <FieldLabel className="text-[11px] font-bold text-slate-800 dark:text-slate-200">
                   Kỳ trả đầu tiên
                 </FieldLabel>
                 <GlassInput
                   id="input-start-month"
                   size="md"
                   material="tinted"
-                  className="w-full bg-white text-slate-950"
-                  inputClassName="font-mono text-xs font-medium tabular-nums"
+                  className="w-full bg-white text-slate-950 ring-1 ring-slate-300/90 dark:bg-[#0b1622] dark:text-white dark:ring-slate-600/80"
+                  inputClassName="font-mono text-xs font-semibold tabular-nums text-slate-950 dark:text-white"
                   type="month"
                   clearable={false}
                   value={input.startMonth}
@@ -582,7 +600,8 @@ export function App() {
               label=""
               showValue={false}
               size="sm"
-              color="#0284c7"
+              color={isDark ? '#38bdf8' : '#0284c7'}
+              theme={controlTheme}
               min={termUnit === 'years' ? 1 : 6}
               max={termUnit === 'years' ? 30 : 360}
               step={termUnit === 'years' ? 1 : 6}
@@ -595,7 +614,7 @@ export function App() {
               }
             />
 
-            <div className="flex items-center justify-between text-[11px] tabular-nums text-slate-500">
+            <div className="flex items-center justify-between text-[11px] font-semibold tabular-nums text-slate-700 dark:text-slate-300">
               <span>Tổng cộng: {input.termMonths} kỳ thanh toán</span>
               <span>{(input.termMonths / 12).toFixed(1).replace(/\.0$/, '')} năm</span>
             </div>
@@ -603,12 +622,12 @@ export function App() {
 
           {/* Reducing balance repayment mode toggle (Equal Principal vs EMI) */}
           {input.method === 'reducing' && (
-            <div className="flex items-center justify-between gap-3 rounded-2xl border border-slate-900/8 bg-slate-50/90 px-3.5 py-3">
+            <div className="flex items-center justify-between gap-3 rounded-2xl border border-slate-300/80 bg-slate-100/90 px-3.5 py-3 dark:border-slate-700/80 dark:bg-[#132334]">
               <div className="min-w-0">
-                <p className="text-xs font-semibold text-slate-800">
+                <p className="text-xs font-bold text-slate-900 dark:text-slate-100">
                   Trả góp đều hàng tháng (EMI)
                 </p>
-                <p className="text-[11px] text-slate-500">
+                <p className="text-[11px] font-medium text-slate-600 dark:text-slate-300">
                   {input.reducingVariant === 'emi'
                     ? 'Tổng gốc + lãi cố định mỗi tháng trong cùng mức lãi suất'
                     : 'Đang dùng gốc đều hàng tháng, tiền lãi giảm dần từng kỳ'}
@@ -618,7 +637,8 @@ export function App() {
                 label=""
                 aria-label="Chuyển sang trả góp đều hàng tháng EMI"
                 size="sm"
-                color="#0284c7"
+                color={isDark ? '#38bdf8' : '#0284c7'}
+                theme={controlTheme}
                 checked={input.reducingVariant === 'emi'}
                 onChange={(checked) =>
                   patchInput({ reducingVariant: checked ? 'emi' : 'equal-principal' })
@@ -641,10 +661,10 @@ export function App() {
 
           {/* Saved Offline Scenarios */}
           {scenarios.length > 0 && (
-            <div className="space-y-2 rounded-2xl border border-slate-900/8 bg-slate-50/90 p-3.5">
+            <div className="space-y-2 rounded-2xl border border-slate-300/80 bg-slate-100/90 p-3.5 dark:border-slate-700/80 dark:bg-[#132334]">
               <div className="flex items-center justify-between">
-                <span className="flex items-center gap-1.5 text-xs font-semibold tracking-wider text-slate-800 uppercase">
-                  <HugeiconsIcon icon={Bookmark02Icon} className="size-3.5 text-teal-700" />
+                <span className="flex items-center gap-1.5 text-xs font-bold tracking-wider text-slate-900 uppercase dark:text-slate-100">
+                  <HugeiconsIcon icon={Bookmark02Icon} className="size-3.5 text-teal-700 dark:text-teal-300" />
                   Phương án đã lưu ({scenarios.length})
                 </span>
               </div>
@@ -652,7 +672,7 @@ export function App() {
                 {scenarios.map((scenario) => (
                   <li
                     key={scenario.id}
-                    className="flex items-center justify-between gap-2 rounded-xl border border-slate-900/6 bg-white px-3 py-2 text-xs transition-colors hover:border-teal-700/30"
+                    className="flex items-center justify-between gap-2 rounded-xl border border-slate-300/75 bg-white px-3 py-2 text-xs transition-colors hover:border-teal-600/50 dark:border-slate-700 dark:bg-[#0b1622] dark:hover:border-teal-400/50"
                   >
                     <button
                       type="button"
@@ -664,8 +684,8 @@ export function App() {
                       }}
                       className="min-w-0 flex-1 text-left"
                     >
-                      <p className="truncate font-semibold text-slate-900">{scenario.name}</p>
-                      <p className="mt-0.5 truncate text-[11px] tabular-nums text-slate-500">
+                      <p className="truncate font-bold text-slate-950 dark:text-white">{scenario.name}</p>
+                      <p className="mt-0.5 truncate text-[11px] font-medium tabular-nums text-slate-600 dark:text-slate-300">
                         {scenario.input.method === 'reducing' ? 'Dư nợ giảm dần' : 'Dư nợ gốc'} · Cố định{' '}
                         {formatRate(scenario.input.fixedRate)} · Ưu đãi{' '}
                         {formatRate(scenario.input.preferentialRate)} · Trả{' '}
@@ -676,7 +696,7 @@ export function App() {
                       type="button"
                       aria-label={`Xóa phương án ${scenario.name}`}
                       onClick={() => handleDeleteScenario(scenario)}
-                      className="rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-red-50 hover:text-red-600"
+                      className="rounded-lg p-1.5 text-slate-500 transition-colors hover:bg-red-50 hover:text-red-700 dark:text-slate-400 dark:hover:bg-red-950/60 dark:hover:text-red-300"
                     >
                       <HugeiconsIcon icon={Delete02Icon} className="size-4" />
                     </button>
@@ -689,23 +709,24 @@ export function App() {
 
         {/* Right Panel: Hero Liquid Glass Summary + Tabs for Schedule Table & Interactive Charts */}
         <section className="panel-scroll flex flex-col gap-3 lg:min-h-0 lg:overflow-auto">
-          <HeroSummaryStage input={input} result={result} />
+          <HeroSummaryStage input={input} result={result} isDark={isDark} />
 
           {/* Method diff insight + view switcher row (consistent 40px md controls) */}
-          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-slate-900/8 bg-white px-4 py-2.5">
-            <div className="min-w-0 flex-1 text-xs text-slate-600 tabular-nums">
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-slate-300/80 bg-white px-4 py-2.5 shadow-xs dark:border-slate-700/80 dark:bg-[#0e1b28]">
+            <div className="min-w-0 flex-1 text-xs font-medium text-slate-700 tabular-nums dark:text-slate-200">
               {result.comparison.interestDifference > 0 ? (
                 <span>
-                  <strong className="font-semibold text-teal-800">Dư nợ giảm dần</strong> tiết kiệm{' '}
-                  <strong className="font-mono font-semibold text-emerald-700">
+                  <strong className="font-bold text-teal-900 dark:text-teal-300">Dư nợ giảm dần</strong> tiết kiệm{' '}
+                  <strong className="font-mono font-bold text-emerald-800 dark:text-emerald-300">
                     {formatVND(result.comparison.interestDifference)}
                   </strong>{' '}
                   tiền lãi so với tính theo dư nợ gốc.
                 </span>
               ) : result.comparison.interestDifference < 0 ? (
                 <span>
-                  Tính theo <strong className="font-semibold text-amber-800">Dư nợ gốc</strong> phát sinh thêm{' '}
-                  <strong className="font-mono font-semibold text-amber-800">
+                  Tính theo <strong className="font-bold text-amber-900 dark:text-amber-300">Dư nợ gốc</strong> phát
+                  sinh thêm{' '}
+                  <strong className="font-mono font-bold text-amber-900 dark:text-amber-300">
                     {formatVND(Math.abs(result.comparison.interestDifference))}
                   </strong>{' '}
                   tiền lãi so với dư nợ giảm dần.
@@ -742,6 +763,7 @@ export function App() {
             <LoanCharts
               input={input}
               result={result}
+              isDark={isDark}
               onSwitchMethod={(method) => patchInput({ method })}
             />
           )}
@@ -764,7 +786,7 @@ export function App() {
               required
               autoComplete="off"
               placeholder="Ví dụ: Vay mua nhà Vietcombank 10 năm"
-              className="-mx-2 h-12 rounded-full bg-current/8 px-5 text-sm outline-none placeholder:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0f766e]"
+              className="-mx-2 h-12 rounded-full bg-current/10 px-5 text-sm outline-none placeholder:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0f766e]"
             />
             <GlassDialogFooter>
               <GlassDialogClose>Hủy</GlassDialogClose>

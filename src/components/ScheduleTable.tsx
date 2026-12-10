@@ -62,11 +62,11 @@ export function ScheduleTable({ result }: ScheduleTableProps) {
   const yearlyRows = useMemo(() => buildYearlyRows(result.schedule), [result.schedule])
 
   return (
-    <div className="flex min-h-[360px] flex-1 flex-col overflow-hidden rounded-2xl border border-slate-900/8 bg-white">
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-slate-900/8 px-4 py-3">
+    <div className="flex min-h-[360px] flex-1 flex-col overflow-hidden rounded-2xl border border-slate-300/80 bg-white shadow-xs dark:border-slate-700/80 dark:bg-[#0e1b28]">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-4 py-3 dark:border-slate-700/80">
         <div>
-          <h3 className="text-sm font-semibold text-slate-900">Lịch trả nợ chi tiết</h3>
-          <p className="text-xs text-slate-500">
+          <h3 className="text-sm font-bold text-slate-950 dark:text-white">Lịch trả nợ chi tiết</h3>
+          <p className="text-xs font-medium text-slate-600 dark:text-slate-300">
             Đầy đủ dư nợ, 3 cột lãi suất (cố định · ưu đãi · phải trả) và số tiền trả mỗi kỳ
           </p>
         </div>
@@ -84,108 +84,154 @@ export function ScheduleTable({ result }: ScheduleTableProps) {
 
       <div className="panel-scroll relative min-h-0 flex-1 overflow-auto">
         <table className="w-full border-collapse text-right text-xs whitespace-nowrap tabular-nums">
-          <thead className="sticky top-0 z-10 bg-slate-50/95 text-[11px] font-semibold text-slate-600 backdrop-blur-sm">
-            <tr className="border-b border-slate-900/10">
-              <th className="sticky left-0 z-20 bg-slate-50/95 px-3 py-2.5 text-left">
+          <thead className="sticky top-0 z-10 bg-slate-100 text-[11px] font-bold text-slate-800 dark:bg-[#152638] dark:text-slate-100">
+            <tr className="border-b border-slate-300 dark:border-slate-700">
+              <th className="sticky left-0 z-20 bg-slate-100 px-3 py-2.5 text-left dark:bg-[#152638]">
                 {groupMode === 'monthly' ? 'Kỳ / Tháng' : 'Năm'}
               </th>
               <th className="px-2.5 py-2.5">Dư nợ đầu kỳ</th>
-              <th className="px-2 py-2.5 text-slate-700">LS cố định</th>
-              <th className="px-2 py-2.5 text-emerald-700">LS ưu đãi</th>
-              <th className="px-2 py-2.5 text-teal-800">LS phải trả</th>
-              <th className="px-2.5 py-2.5 text-sky-800">Tiền gốc</th>
-              <th className="px-2.5 py-2.5 text-amber-800">Tiền lãi</th>
-              <th className="px-2.5 py-2.5 font-bold text-slate-900">Tổng phải trả</th>
+              <th className="px-2 py-2.5 text-slate-800 dark:text-slate-200">LS cố định</th>
+              <th className="px-2 py-2.5 text-emerald-800 dark:text-emerald-300">LS ưu đãi</th>
+              <th className="px-2 py-2.5 text-teal-900 dark:text-teal-300">LS phải trả</th>
+              <th className="px-2.5 py-2.5 text-sky-900 dark:text-sky-300">Tiền gốc</th>
+              <th className="px-2.5 py-2.5 text-amber-900 dark:text-amber-300">Tiền lãi</th>
+              <th className="px-2.5 py-2.5 font-extrabold text-slate-950 dark:text-white">Tổng phải trả</th>
               <th className="px-3 py-2.5">Dư nợ cuối kỳ</th>
             </tr>
           </thead>
 
-          <tbody className="divide-y divide-slate-900/6 font-mono text-[11.5px]">
+          <tbody className="divide-y divide-slate-200 font-mono text-[11.5px] dark:divide-slate-800">
             {groupMode === 'monthly'
-              ? result.schedule.map((row) => (
-                  <tr
-                    key={row.month}
-                    className="transition-colors hover:bg-teal-50/45"
-                  >
-                    <td className="sticky left-0 bg-white px-3 py-2 text-left font-sans font-medium text-slate-800">
-                      <div className="flex items-center gap-1.5">
-                        <span className="inline-flex min-w-6 items-center justify-center rounded-md bg-slate-100 px-1 py-0.5 font-mono text-[10.5px] font-semibold text-slate-700">
-                          {row.month}
-                        </span>
-                        <span className="text-[11px] text-slate-500">{row.dateLabel}</span>
-                        {row.isPreferential && (
-                          <span
-                            title="Đang áp dụng lãi suất ưu đãi"
-                            className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500"
-                          />
-                        )}
-                      </div>
-                    </td>
-                    <td className="px-2.5 py-2 text-slate-600">{formatVND(row.openingBalance)}</td>
-                    <td className="px-2 py-2 text-slate-600">{formatRate(row.fixedRate)}</td>
-                    <td className="px-2 py-2 font-medium text-emerald-700">
-                      {row.preferentialRate > 0 ? `−${formatRate(row.preferentialRate)}` : '0%'}
-                    </td>
-                    <td className="px-2 py-2 font-semibold text-teal-800">
-                      {formatRate(row.payableRate)}
-                    </td>
-                    <td className="px-2.5 py-2 text-sky-800">{formatVND(row.principalPayment)}</td>
-                    <td className="px-2.5 py-2 text-amber-800">{formatVND(row.interestPayment)}</td>
-                    <td className="px-2.5 py-2 font-semibold text-slate-950">
-                      {formatVND(row.totalPayment)}
-                    </td>
-                    <td className="px-3 py-2 text-slate-700">{formatVND(row.closingBalance)}</td>
-                  </tr>
-                ))
-              : yearlyRows.map((row) => (
-                  <tr
-                    key={row.yearIndex}
-                    className="transition-colors hover:bg-teal-50/45"
-                  >
-                    <td className="sticky left-0 bg-white px-3 py-2 text-left font-sans font-medium text-slate-800">
-                      <div className="flex flex-col">
-                        <span className="flex items-center gap-1.5 text-xs font-semibold text-slate-900">
-                          {row.label}
-                          {row.hasPreferential && (
-                            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+              ? result.schedule.map((row, idx) => {
+                  const stripeBg =
+                    idx % 2 === 1
+                      ? 'bg-slate-50/90 dark:bg-[#122232]'
+                      : 'bg-white dark:bg-[#0e1b28]'
+                  return (
+                    <tr
+                      key={row.month}
+                      className={`${stripeBg} transition-colors hover:bg-teal-50/90 dark:hover:bg-teal-950/60`}
+                    >
+                      <td
+                        className={`sticky left-0 ${stripeBg} px-3 py-2 text-left font-sans font-semibold text-slate-900 dark:text-slate-100`}
+                      >
+                        <div className="flex items-center gap-1.5">
+                          <span className="inline-flex min-w-6 items-center justify-center rounded-md bg-slate-200/90 px-1 py-0.5 font-mono text-[10.5px] font-bold text-slate-800 dark:bg-slate-700/80 dark:text-slate-100">
+                            {row.month}
+                          </span>
+                          <span className="text-[11px] font-medium text-slate-700 dark:text-slate-300">
+                            {row.dateLabel}
+                          </span>
+                          {row.isPreferential && (
+                            <span
+                              title="Đang áp dụng lãi suất ưu đãi"
+                              className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-600 dark:bg-emerald-400"
+                            />
                           )}
-                        </span>
-                        <span className="text-[10.5px] text-slate-400">{row.periodRange}</span>
-                      </div>
-                    </td>
-                    <td className="px-2.5 py-2 text-slate-600">{formatVND(row.openingBalance)}</td>
-                    <td className="px-2 py-2 text-slate-600">{formatRate(row.avgFixedRate)}</td>
-                    <td className="px-2 py-2 font-medium text-emerald-700">
-                      {row.avgPreferentialRate > 0 ? `−${formatRate(row.avgPreferentialRate)}` : '0%'}
-                    </td>
-                    <td className="px-2 py-2 font-semibold text-teal-800">
-                      {formatRate(row.avgPayableRate)}
-                    </td>
-                    <td className="px-2.5 py-2 text-sky-800">{formatVND(row.principalPayment)}</td>
-                    <td className="px-2.5 py-2 text-amber-800">{formatVND(row.interestPayment)}</td>
-                    <td className="px-2.5 py-2 font-semibold text-slate-950">
-                      {formatVND(row.totalPayment)}
-                    </td>
-                    <td className="px-3 py-2 text-slate-700">{formatVND(row.closingBalance)}</td>
-                  </tr>
-                ))}
+                        </div>
+                      </td>
+                      <td className="px-2.5 py-2 text-slate-800 dark:text-slate-200">
+                        {formatVND(row.openingBalance)}
+                      </td>
+                      <td className="px-2 py-2 text-slate-700 dark:text-slate-300">
+                        {formatRate(row.fixedRate)}
+                      </td>
+                      <td className="px-2 py-2 font-semibold text-emerald-800 dark:text-emerald-300">
+                        {row.preferentialRate > 0 ? `−${formatRate(row.preferentialRate)}` : '0%'}
+                      </td>
+                      <td className="px-2 py-2 font-bold text-teal-900 dark:text-teal-300">
+                        {formatRate(row.payableRate)}
+                      </td>
+                      <td className="px-2.5 py-2 font-medium text-sky-900 dark:text-sky-300">
+                        {formatVND(row.principalPayment)}
+                      </td>
+                      <td className="px-2.5 py-2 font-medium text-amber-900 dark:text-amber-300">
+                        {formatVND(row.interestPayment)}
+                      </td>
+                      <td className="px-2.5 py-2 font-bold text-slate-950 dark:text-white">
+                        {formatVND(row.totalPayment)}
+                      </td>
+                      <td className="px-3 py-2 text-slate-800 dark:text-slate-200">
+                        {formatVND(row.closingBalance)}
+                      </td>
+                    </tr>
+                  )
+                })
+              : yearlyRows.map((row, idx) => {
+                  const stripeBg =
+                    idx % 2 === 1
+                      ? 'bg-slate-50/90 dark:bg-[#122232]'
+                      : 'bg-white dark:bg-[#0e1b28]'
+                  return (
+                    <tr
+                      key={row.yearIndex}
+                      className={`${stripeBg} transition-colors hover:bg-teal-50/90 dark:hover:bg-teal-950/60`}
+                    >
+                      <td
+                        className={`sticky left-0 ${stripeBg} px-3 py-2 text-left font-sans font-semibold text-slate-900 dark:text-slate-100`}
+                      >
+                        <div className="flex flex-col">
+                          <span className="flex items-center gap-1.5 text-xs font-bold text-slate-950 dark:text-white">
+                            {row.label}
+                            {row.hasPreferential && (
+                              <span className="h-1.5 w-1.5 rounded-full bg-emerald-600 dark:bg-emerald-400" />
+                            )}
+                          </span>
+                          <span className="text-[10.5px] font-medium text-slate-600 dark:text-slate-300">
+                            {row.periodRange}
+                          </span>
+                        </div>
+                      </td>
+                      <td className="px-2.5 py-2 text-slate-800 dark:text-slate-200">
+                        {formatVND(row.openingBalance)}
+                      </td>
+                      <td className="px-2 py-2 text-slate-700 dark:text-slate-300">
+                        {formatRate(row.avgFixedRate)}
+                      </td>
+                      <td className="px-2 py-2 font-semibold text-emerald-800 dark:text-emerald-300">
+                        {row.avgPreferentialRate > 0 ? `−${formatRate(row.avgPreferentialRate)}` : '0%'}
+                      </td>
+                      <td className="px-2 py-2 font-bold text-teal-900 dark:text-teal-300">
+                        {formatRate(row.avgPayableRate)}
+                      </td>
+                      <td className="px-2.5 py-2 font-medium text-sky-900 dark:text-sky-300">
+                        {formatVND(row.principalPayment)}
+                      </td>
+                      <td className="px-2.5 py-2 font-medium text-amber-900 dark:text-amber-300">
+                        {formatVND(row.interestPayment)}
+                      </td>
+                      <td className="px-2.5 py-2 font-bold text-slate-950 dark:text-white">
+                        {formatVND(row.totalPayment)}
+                      </td>
+                      <td className="px-3 py-2 text-slate-800 dark:text-slate-200">
+                        {formatVND(row.closingBalance)}
+                      </td>
+                    </tr>
+                  )
+                })}
           </tbody>
 
-          <tfoot className="sticky bottom-0 z-10 border-t-2 border-slate-900/12 bg-slate-50 font-mono text-[11.5px] font-semibold text-slate-900">
+          <tfoot className="sticky bottom-0 z-10 border-t-2 border-slate-300 bg-slate-100 font-mono text-[11.5px] font-bold text-slate-950 dark:border-slate-600 dark:bg-[#152638] dark:text-white">
             <tr>
-              <td className="sticky left-0 bg-slate-50 px-3 py-2.5 text-left font-sans font-bold">
+              <td className="sticky left-0 bg-slate-100 px-3 py-2.5 text-left font-sans font-extrabold dark:bg-[#152638]">
                 Tổng cộng
               </td>
-              <td className="px-2.5 py-2.5 text-slate-400">—</td>
-              <td className="px-2 py-2.5 text-slate-400">—</td>
-              <td className="px-2 py-2.5 text-emerald-700">
+              <td className="px-2.5 py-2.5 text-slate-500 dark:text-slate-400">—</td>
+              <td className="px-2 py-2.5 text-slate-500 dark:text-slate-400">—</td>
+              <td className="px-2 py-2.5 text-emerald-800 dark:text-emerald-300">
                 {result.totalInterestSaved > 0 ? `−${formatVND(result.totalInterestSaved)}` : '—'}
               </td>
-              <td className="px-2 py-2.5 text-slate-400">—</td>
-              <td className="px-2.5 py-2.5 text-sky-900">{formatVND(result.totalPrincipal)}</td>
-              <td className="px-2.5 py-2.5 text-amber-900">{formatVND(result.totalInterest)}</td>
-              <td className="px-2.5 py-2.5 font-bold text-teal-900">{formatVND(result.totalPayable)}</td>
-              <td className="px-3 py-2.5 text-slate-500">0 ₫</td>
+              <td className="px-2 py-2.5 text-slate-500 dark:text-slate-400">—</td>
+              <td className="px-2.5 py-2.5 text-sky-900 dark:text-sky-300">
+                {formatVND(result.totalPrincipal)}
+              </td>
+              <td className="px-2.5 py-2.5 text-amber-900 dark:text-amber-300">
+                {formatVND(result.totalInterest)}
+              </td>
+              <td className="px-2.5 py-2.5 font-extrabold text-teal-900 dark:text-teal-300">
+                {formatVND(result.totalPayable)}
+              </td>
+              <td className="px-3 py-2.5 text-slate-700 dark:text-slate-300">0 ₫</td>
             </tr>
           </tfoot>
         </table>
