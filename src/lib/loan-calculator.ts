@@ -121,16 +121,29 @@ export interface FirstPeriodInfo {
   totalPayment: number
 }
 
+export interface RateStage {
+  fromMonth: number
+  toMonth: number
+  isFloating: boolean
+  isPreferential: boolean
+  baseRate: number
+  preferentialRate: number
+  payableRate: number
+}
+
 export interface LoanCalculationResult {
   schedule: MonthlyScheduleRow[]
   firstPeriod: FirstPeriodInfo
   trancheAssignments: TrancheAssignment[]
+  rateStages: RateStage[]
   totalDisbursementCount: number
   additionalDisbursementTotal: number
   maxBalance: number
   effectiveFixedMonths: number
+  effectivePreferentialMonths: number
   floatingStartMonth: number | null
   firstFloatingPayment: number | null
+  firstFloatingPayableRate: number | null
   firstMonthPayment: number
   secondMonthPayment: number
   lastMonthPayment: number
@@ -269,9 +282,10 @@ function computeCoreSchedule(input: LoanInput): Omit<LoanCalculationResult, 'com
   const effectiveFixedMonths = hasFloatingPhase
     ? Math.max(1, Math.min(termMonths, Math.round(Number.isFinite(input.fixedSupportMonths) ? input.fixedSupportMonths : 24)))
     : termMonths
-  const activePreferentialMonths = input.preferentialAllTerm
-    ? effectiveFixedMonths
-    : Math.max(0, Math.min(effectiveFixedMonths, Math.round(input.preferentialMonths)))
+  // Thời gian ưu đãi lãi suất hoàn toàn độc lập với thời gian cố định (có thể dài hơn hoặc ngắn hơn)
+  const effectivePreferentialMonths = input.preferentialAllTerm
+    ? termMonths
+    : Math.max(0, Math.min(termMonths, Math.round(Number.isFinite(input.preferentialMonths) ? input.preferentialMonths : 24)))
 
   const disbursement = parseIsoDate(input.disbursementDate)
   const safeDueDay = Math.max(1, Math.min(31, Math.round(Number.isFinite(input.monthlyDueDay) ? input.monthlyDueDay : 25)))
@@ -379,19 +393,18 @@ function computeCoreSchedule(input: LoanInput): Omit<LoanCalculationResult, 'com
 
     const isFloating = hasFloatingPhase && m > effectiveFixedMonths
     const isFloatingStart = hasFloatingPhase && m === effectiveFixedMonths + 1
-    const isPreferential =
-      !isFloating && m <= activePreferentialMonths && (preferentialRate > 0 || payableRate !== fixedRate)
-
-    const rowFixedRate = isFloating ? floatingRate : fixedRate
-    const rowPayableRate = isFloating
-      ? floatingRate
-      : m <= activePreferentialMonths
-        ? payableRate
-        : fixedRate
-    const rowPreferentialRate = !isFloating && m <= activePreferentialMonths ? preferentialRate : 0
+    const inPreferentialWindow = m <= effectivePreferentialMonths
+    const rowBaseRate = isFloating ? floatingRate : fixedRate
+    const rowPreferentialRate = inPreferentialWindow ? preferentialRate : 0
+    const rowPayableRate = !inPreferentialWindow
+      ? rowBaseRate
+      : isFloating
+        ? Math.max(0, Math.round((floatingRate - preferentialRate) * 100) / 100)
+        : payableRate
+    const isPreferential = inPreferentialWindow && (rowPreferentialRate > 0 || rowPayableRate !== rowBaseRate)
 
     const monthlyPayableRate = rowPayableRate / 100 / 12
-    const monthlyFixedRate = rowFixedRate / 100 / 12
+    const monthlyBaseRate = rowBaseRate / 100 / 12
 
     const openingBalance = balance
     const existingInterestBase =
@@ -401,22 +414,22 @@ function computeCoreSchedule(input: LoanInput): Omit<LoanCalculationResult, 'com
     const existingInterestPayable = isProratedFirstPeriod
       ? existingInterestBase * (rowPayableRate / 100) * (daysInPeriod / 365)
       : existingInterestBase * monthlyPayableRate
-    const existingInterestFixed = isProratedFirstPeriod
-      ? existingInterestBase * (rowFixedRate / 100) * (daysInPeriod / 365)
-      : existingInterestBase * monthlyFixedRate
+    const existingInterestBaseLine = isProratedFirstPeriod
+      ? existingInterestBase * (rowBaseRate / 100) * (daysInPeriod / 365)
+      : existingInterestBase * monthlyBaseRate
 
     // Phần giải ngân thêm trong kỳ tính lãi đúng theo số ngày thực tế từ ngày giải ngân đợt đó đến ngày định kỳ (/365)
     let addedInterestPayable = 0
-    let addedInterestFixed = 0
+    let addedInterestBaseLine = 0
     for (const tranche of tranchesInPeriod) {
       if (tranche.amount > 0 && tranche.interestDays > 0) {
         addedInterestPayable += tranche.amount * (rowPayableRate / 100) * (tranche.interestDays / 365)
-        addedInterestFixed += tranche.amount * (rowFixedRate / 100) * (tranche.interestDays / 365)
+        addedInterestBaseLine += tranche.amount * (rowBaseRate / 100) * (tranche.interestDays / 365)
       }
     }
 
     const interestPayment = existingInterestPayable + addedInterestPayable
-    const fixedInterestBaseline = existingInterestFixed + addedInterestFixed
+    const fixedInterestBaseline = existingInterestBaseLine + addedInterestBaseLine
     const interestSaved = Math.max(0, fixedInterestBaseline - interestPayment)
 
     const balanceWithAdditions = openingBalance + disbursedInPeriod
@@ -463,7 +476,7 @@ function computeCoreSchedule(input: LoanInput): Omit<LoanCalculationResult, 'com
       disbursedInPeriod,
       tranchesInPeriod,
       openingBalance,
-      fixedRate: rowFixedRate,
+      fixedRate: rowBaseRate,
       preferentialRate: rowPreferentialRate,
       payableRate: rowPayableRate,
       principalPayment,
@@ -480,6 +493,31 @@ function computeCoreSchedule(input: LoanInput): Omit<LoanCalculationResult, 'com
     })
 
     prevDate = dueDate
+  }
+
+  // Group consecutive periods with identical rate phase & rates into clean RateStages
+  const rateStages: RateStage[] = []
+  for (const row of schedule) {
+    const prev = rateStages[rateStages.length - 1]
+    if (
+      prev &&
+      prev.isFloating === row.isFloating &&
+      prev.isPreferential === row.isPreferential &&
+      Math.abs(prev.baseRate - row.fixedRate) < 0.001 &&
+      Math.abs(prev.payableRate - row.payableRate) < 0.001
+    ) {
+      prev.toMonth = row.month
+    } else {
+      rateStages.push({
+        fromMonth: row.month,
+        toMonth: row.month,
+        isFloating: row.isFloating,
+        isPreferential: row.isPreferential,
+        baseRate: row.fixedRate,
+        preferentialRate: row.preferentialRate,
+        payableRate: row.payableRate,
+      })
+    }
   }
 
   const totalPrincipal = initialPrincipal + additionalDisbursementTotal
@@ -513,12 +551,15 @@ function computeCoreSchedule(input: LoanInput): Omit<LoanCalculationResult, 'com
       totalPayment: firstRow ? firstRow.totalPayment : 0,
     },
     trancheAssignments,
+    rateStages,
     totalDisbursementCount: 1 + activeAdditionalCount,
     additionalDisbursementTotal,
     maxBalance,
     effectiveFixedMonths,
+    effectivePreferentialMonths,
     floatingStartMonth: floatingRow ? floatingRow.month : null,
     firstFloatingPayment: floatingRow ? floatingRow.totalPayment : null,
+    firstFloatingPayableRate: floatingRow ? floatingRow.payableRate : null,
     firstMonthPayment,
     secondMonthPayment,
     lastMonthPayment,
@@ -597,10 +638,14 @@ export function exportScheduleToCsv(input: LoanInput, result: LoanCalculationRes
 
   const floatingMetaLines = input.hasFloatingPhase
     ? [
-        `"Số tháng hỗ trợ lãi suất cố định","${result.effectiveFixedMonths} tháng"`,
+        `"Thời gian lãi suất cố định","${result.effectiveFixedMonths} tháng"`,
         `"Lãi suất thả nổi sau đó (%/năm)","${input.floatingRate}"`,
       ]
-    : [`"Chế độ lãi suất","Cố định toàn kỳ"`]
+    : [`"Chế độ lãi suất cố định","Cố định toàn kỳ"`]
+
+  const promoMetaLine = input.preferentialAllTerm
+    ? `"Thời gian ưu đãi lãi suất","Toàn kỳ (${input.termMonths} tháng)"`
+    : `"Thời gian ưu đãi lãi suất","${result.effectivePreferentialMonths} tháng"`
 
   const metaLines = [
     `"Phương thức tính lãi","${methodLabel}"`,
@@ -612,8 +657,9 @@ export function exportScheduleToCsv(input: LoanInput, result: LoanCalculationRes
     `"Thời hạn vay (tháng)","${input.termMonths}"`,
     `"Lãi suất cố định (%/năm)","${input.fixedRate}"`,
     `"Lãi suất được ưu đãi (%/năm)","${input.preferentialRate}"`,
-    `"Lãi suất mình phải trả (%/năm)","${input.payableRate}"`,
+    `"Lãi suất mình phải trả giai đoạn đầu (%/năm)","${input.payableRate}"`,
     ...floatingMetaLines,
+    promoMetaLine,
     `"Tổng tiền lãi phải trả (VND)","${Math.round(result.totalInterest)}"`,
     `"Tổng lãi tiết kiệm nhờ ưu đãi (VND)","${Math.round(result.totalInterestSaved)}"`,
     `"Tổng tiền phải trả (VND)","${Math.round(result.totalPayable)}"`,
@@ -637,12 +683,13 @@ export function exportScheduleToCsv(input: LoanInput, result: LoanCalculationRes
     'Dư nợ cuối kỳ (VND)',
   ]
 
-  const rows = result.schedule.map((row) =>
-    [
+  const rows = result.schedule.map((row) => {
+    const stageLabel = `${row.isFloating ? 'Thả nổi' : 'Cố định'}${row.isPreferential ? ' · Ưu đãi' : ''}`
+    return [
       row.month,
       row.dueDateLabel,
       row.daysInPeriod,
-      row.isFloating ? 'Thả nổi' : 'Cố định',
+      stageLabel,
       Math.round(row.openingBalance),
       Math.round(row.disbursedInPeriod),
       row.fixedRate.toFixed(2),
@@ -653,8 +700,8 @@ export function exportScheduleToCsv(input: LoanInput, result: LoanCalculationRes
       Math.round(row.interestSaved),
       Math.round(row.totalPayment),
       Math.round(row.closingBalance),
-    ].join(','),
-  )
+    ].join(',')
+  })
 
   return BOM + [...metaLines, headers.join(','), ...rows].join('\n')
 }

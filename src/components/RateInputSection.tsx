@@ -36,6 +36,7 @@ function toRateText(value: number): string {
 }
 
 const FIXED_MONTH_PRESETS = [12, 18, 24, 36, 60]
+const PROMO_MONTH_PRESETS = [12, 24, 36, 48, 60]
 const FLOATING_RATE_PRESETS = [11, 12, 12.5, 13.5, 14]
 
 export function RateInputSection({ input, result, isDark, onChange }: RateInputSectionProps) {
@@ -43,8 +44,10 @@ export function RateInputSection({ input, result, isDark, onChange }: RateInputS
   const [prefText, setPrefText] = useState(() => toRateText(input.preferentialRate))
   const [payableText, setPayableText] = useState(() => toRateText(input.payableRate))
   const [floatingText, setFloatingText] = useState(() => toRateText(input.floatingRate))
+  const [fixedMonthsText, setFixedMonthsText] = useState(() => String(input.fixedSupportMonths))
+  const [promoMonthsText, setPromoMonthsText] = useState(() => String(input.preferentialMonths))
 
-  // Sync local text when external preset/reset updates input
+  // Sync local text when external preset/reset/slider updates input
   useEffect(() => {
     const parsedFixed = parseRateText(fixedText)
     if (parsedFixed === null || Math.abs(parsedFixed - input.fixedRate) > 0.001) {
@@ -62,8 +65,21 @@ export function RateInputSection({ input, result, isDark, onChange }: RateInputS
     if (parsedFloating === null || Math.abs(parsedFloating - input.floatingRate) > 0.001) {
       setFloatingText(toRateText(input.floatingRate))
     }
+    if (fixedMonthsText !== '' && Number(fixedMonthsText) !== input.fixedSupportMonths) {
+      setFixedMonthsText(String(input.fixedSupportMonths))
+    }
+    if (promoMonthsText !== '' && Number(promoMonthsText) !== input.preferentialMonths) {
+      setPromoMonthsText(String(input.preferentialMonths))
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [input.fixedRate, input.preferentialRate, input.payableRate, input.floatingRate])
+  }, [
+    input.fixedRate,
+    input.preferentialRate,
+    input.payableRate,
+    input.floatingRate,
+    input.fixedSupportMonths,
+    input.preferentialMonths,
+  ])
 
   const handleFixedChange = (raw: string) => {
     setFixedText(raw)
@@ -102,11 +118,10 @@ export function RateInputSection({ input, result, isDark, onChange }: RateInputS
     onChange({ floatingRate: roundRate(val) })
   }
 
-  const effectiveFixedMonths = result.effectiveFixedMonths
-  const maxPromoMonths = Math.max(1, effectiveFixedMonths)
-  const clampedPromoMonths = Math.min(input.preferentialMonths, maxPromoMonths)
-  const maxFixedSliderMonths = Math.max(1, input.termMonths)
-  const clampedFixedMonths = Math.min(input.fixedSupportMonths, maxFixedSliderMonths)
+  // Independent limits: both fixed support duration AND preferential duration can go up to termMonths
+  const maxTermMonths = Math.max(1, input.termMonths)
+  const clampedPromoMonths = Math.max(1, Math.min(input.preferentialMonths, maxTermMonths))
+  const clampedFixedMonths = Math.max(1, Math.min(input.fixedSupportMonths, maxTermMonths))
   const sliderTheme = isDark ? 'dark' : 'light'
 
   return (
@@ -208,11 +223,11 @@ export function RateInputSection({ input, result, isDark, onChange }: RateInputS
         )}
       </div>
 
-      {/* Fixed Rate Support Duration -> Floating Rate Phase */}
+      {/* 1. Fixed Rate Support Duration -> Floating Rate Phase (independent of preferential duration) */}
       <div className="space-y-2.5 border-t border-slate-300/70 pt-3 dark:border-slate-700/80">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="text-xs font-bold text-slate-900 dark:text-slate-100">
-            Thời gian hỗ trợ LS cố định
+            Thời gian lãi suất cố định
           </span>
           <GlassTabs
             aria-label="Chế độ lãi suất cố định và thả nổi"
@@ -231,7 +246,7 @@ export function RateInputSection({ input, result, isDark, onChange }: RateInputS
             <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
               <Field name="fixedSupportMonths" className="flex flex-col gap-1">
                 <FieldLabel className="text-[11px] font-bold text-slate-800 dark:text-slate-200">
-                  Số tháng hỗ trợ cố định
+                  Số tháng LS cố định
                 </FieldLabel>
                 <GlassInput
                   id="input-fixed-months"
@@ -239,17 +254,19 @@ export function RateInputSection({ input, result, isDark, onChange }: RateInputS
                   material="tinted"
                   className="w-full bg-slate-50 text-slate-950 ring-1 ring-slate-300/80 dark:bg-[#132334] dark:text-white dark:ring-slate-600/80"
                   inputClassName="font-mono font-bold tabular-nums text-slate-950 dark:text-white"
-                  type="number"
-                  min={1}
-                  max={maxFixedSliderMonths}
+                  type="text"
+                  inputMode="numeric"
                   clearable={false}
                   end={<span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">tháng</span>}
-                  value={String(clampedFixedMonths)}
+                  value={fixedMonthsText}
                   onValueChange={(raw) => {
-                    const num = Number(raw)
-                    if (!Number.isFinite(num) || num < 1) return
-                    onChange({ fixedSupportMonths: Math.max(1, Math.min(maxFixedSliderMonths, Math.round(num))) })
+                    const digits = raw.replace(/[^\d]/g, '')
+                    setFixedMonthsText(digits)
+                    if (!digits) return
+                    const clamped = Math.max(1, Math.min(maxTermMonths, Number(digits)))
+                    onChange({ fixedSupportMonths: clamped })
                   }}
+                  onBlur={() => setFixedMonthsText(String(clampedFixedMonths))}
                 />
               </Field>
 
@@ -282,7 +299,7 @@ export function RateInputSection({ input, result, isDark, onChange }: RateInputS
               color={isDark ? '#f59e0b' : '#d97706'}
               theme={sliderTheme}
               min={1}
-              max={maxFixedSliderMonths}
+              max={maxTermMonths}
               step={1}
               value={clampedFixedMonths}
               onChange={(val) => onChange({ fixedSupportMonths: val })}
@@ -290,7 +307,7 @@ export function RateInputSection({ input, result, isDark, onChange }: RateInputS
 
             {/* Quick fixed-support month pills */}
             <div className="flex flex-wrap items-center gap-1.5">
-              {FIXED_MONTH_PRESETS.filter((m) => m <= maxFixedSliderMonths).map((m) => (
+              {FIXED_MONTH_PRESETS.filter((m) => m <= maxTermMonths).map((m) => (
                 <button
                   key={m}
                   type="button"
@@ -329,54 +346,28 @@ export function RateInputSection({ input, result, isDark, onChange }: RateInputS
                 </button>
               ))}
             </div>
-
-            {/* 2-Stage Rate Timeline Callout */}
-            <div className="space-y-1 rounded-lg bg-amber-50/80 px-2.5 py-2 text-[11px] tabular-nums dark:bg-amber-950/45">
-              <div className="flex flex-wrap items-center justify-between gap-1 text-slate-800 dark:text-slate-200">
-                <span>
-                  Kỳ 1 – {effectiveFixedMonths} (Cố định):{' '}
-                  <strong className="font-mono font-bold text-teal-900 dark:text-teal-300">
-                    {formatRate(input.payableRate)}/năm
-                  </strong>
-                </span>
-                {result.floatingStartMonth !== null && (
-                  <span>
-                    Từ kỳ {result.floatingStartMonth} (Thả nổi):{' '}
-                    <strong className="font-mono font-bold text-amber-900 dark:text-amber-300">
-                      {formatRate(input.floatingRate)}/năm
-                    </strong>
-                  </span>
-                )}
-              </div>
-              {result.floatingStartMonth !== null && result.firstFloatingPayment !== null && (
-                <p className="font-medium text-amber-950 dark:text-amber-200">
-                  Kỳ {result.floatingStartMonth} bắt đầu thả nổi trả:{' '}
-                  <strong className="font-mono font-bold">{formatVND(result.firstFloatingPayment)}</strong>
-                </p>
-              )}
-            </div>
           </div>
         )}
       </div>
 
-      {/* Preferential period toggle */}
+      {/* 2. Independent Preferential Interest Duration (can be shorter OR longer than fixed duration) */}
       <div className="border-t border-slate-300/70 pt-3 dark:border-slate-700/80">
         <div className="flex items-center justify-between gap-3">
           <div className="min-w-0">
             <p className="text-xs font-bold text-slate-900 dark:text-slate-100">
-              {input.hasFloatingPhase ? 'Áp dụng ưu đãi suốt giai đoạn cố định' : 'Áp dụng ưu đãi toàn kỳ vay'}
+              Áp dụng ưu đãi toàn kỳ vay
             </p>
             <p className="text-[11px] font-medium text-slate-600 dark:text-slate-300">
               {input.preferentialAllTerm
-                ? `Hưởng mức ${formatRate(input.payableRate)}/năm trong ${effectiveFixedMonths} tháng cố định`
-                : `Ưu đãi ${clampedPromoMonths} tháng đầu, sau đó về ${formatRate(input.fixedRate)}/năm`}
+                ? `Giảm ${formatRate(input.preferentialRate)}/năm cho cả ${input.termMonths} tháng (kể cả thả nổi)`
+                : `Giảm ${formatRate(input.preferentialRate)}/năm trong ${clampedPromoMonths} tháng đầu (độc lập với LS cố định)`}
             </p>
           </div>
           <Switch
             label=""
-            aria-label="Áp dụng ưu đãi suốt giai đoạn cố định"
+            aria-label="Áp dụng ưu đãi lãi suất toàn kỳ vay"
             size="sm"
-            color={isDark ? '#14b8a6' : '#0f766e'}
+            color={isDark ? '#10b981' : '#059669'}
             theme={sliderTheme}
             checked={input.preferentialAllTerm}
             onChange={(checked) => onChange({ preferentialAllTerm: checked })}
@@ -384,46 +375,124 @@ export function RateInputSection({ input, result, isDark, onChange }: RateInputS
         </div>
 
         {!input.preferentialAllTerm && (
-          <div className="mt-3 space-y-2 rounded-xl border border-slate-300/70 bg-white p-3 dark:border-slate-700/80 dark:bg-[#0b1622]">
-            <div className="flex items-center justify-between text-xs">
-              <span className="font-semibold text-slate-700 dark:text-slate-200">Thời gian ưu đãi</span>
-              <span className="font-mono font-bold tabular-nums text-teal-800 dark:text-teal-300">
-                {clampedPromoMonths} / {maxPromoMonths} tháng
-              </span>
+          <div className="mt-3 space-y-2.5 rounded-xl border border-emerald-400/50 bg-white p-3 dark:border-emerald-500/40 dark:bg-[#0b1622]">
+            <div className="flex items-center justify-between gap-2">
+              <FieldLabel
+                htmlFor="input-promo-months"
+                className="text-[11px] font-bold text-emerald-800 dark:text-emerald-300"
+              >
+                Số tháng được ưu đãi lãi suất
+              </FieldLabel>
+              <GlassInput
+                id="input-promo-months"
+                size="sm"
+                material="tinted"
+                className="w-32 bg-emerald-50/80 text-emerald-950 ring-1 ring-emerald-400/60 dark:bg-emerald-950/60 dark:text-emerald-50 dark:ring-emerald-500/45"
+                inputClassName="font-mono font-bold tabular-nums text-emerald-950 dark:text-emerald-50"
+                type="text"
+                inputMode="numeric"
+                clearable={false}
+                end={<span className="text-[10.5px] font-semibold text-emerald-700 dark:text-emerald-300">tháng</span>}
+                value={promoMonthsText}
+                onValueChange={(raw) => {
+                  const digits = raw.replace(/[^\d]/g, '')
+                  setPromoMonthsText(digits)
+                  if (!digits) return
+                  const clamped = Math.max(1, Math.min(maxTermMonths, Number(digits)))
+                  onChange({ preferentialMonths: clamped })
+                }}
+                onBlur={() => setPromoMonthsText(String(clampedPromoMonths))}
+              />
             </div>
+
             <RangeSlider
               label=""
               showValue={false}
               size="sm"
-              color={isDark ? '#14b8a6' : '#0f766e'}
+              color={isDark ? '#10b981' : '#059669'}
               theme={sliderTheme}
               min={1}
-              max={maxPromoMonths}
+              max={maxTermMonths}
               step={1}
               value={clampedPromoMonths}
               onChange={(val) => onChange({ preferentialMonths: val })}
             />
+
             <div className="flex flex-wrap gap-1.5 pt-0.5">
-              {[6, 12, 18, 24, 36]
-                .filter((m) => m <= maxPromoMonths)
-                .map((m) => (
-                  <button
-                    key={m}
-                    type="button"
-                    onClick={() => onChange({ preferentialMonths: m })}
-                    className={`rounded-full px-2.5 py-1 text-[11px] font-semibold tabular-nums transition-colors ${
-                      clampedPromoMonths === m
-                        ? 'bg-teal-700 text-white dark:bg-teal-500 dark:text-slate-950'
-                        : 'bg-slate-200/80 text-slate-800 hover:bg-slate-300/80 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700'
-                    }`}
-                  >
-                    {m} tháng
-                  </button>
-                ))}
+              {PROMO_MONTH_PRESETS.filter((m) => m <= maxTermMonths).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => onChange({ preferentialMonths: m })}
+                  className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold tabular-nums transition-colors ${
+                    clampedPromoMonths === m
+                      ? 'bg-emerald-700 text-white dark:bg-emerald-400 dark:text-slate-950'
+                      : 'bg-slate-100 text-slate-800 ring-1 ring-slate-300/80 hover:bg-slate-200 dark:bg-[#132334] dark:text-slate-200 dark:ring-slate-600 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  {m} tháng
+                </button>
+              ))}
             </div>
           </div>
         )}
       </div>
+
+      {/* Multi-Stage Rate Timeline Summary (whenever there are 2+ stages) */}
+      {result.rateStages.length > 1 && (
+        <div
+          data-rate-timeline
+          className="space-y-1.5 rounded-xl border border-slate-300/80 bg-white px-3 py-2.5 text-[11px] tabular-nums dark:border-slate-700 dark:bg-[#0b1622]"
+        >
+          <p className="text-[10.5px] font-bold tracking-wider text-slate-600 uppercase dark:text-slate-300">
+            Lộ trình lãi suất thực trả ({result.rateStages.length} giai đoạn)
+          </p>
+          <ul className="space-y-1">
+            {result.rateStages.map((stage) => (
+              <li
+                key={`${stage.fromMonth}-${stage.toMonth}`}
+                className="flex flex-wrap items-center justify-between gap-1.5"
+              >
+                <span className="font-medium text-slate-700 dark:text-slate-200">
+                  Kỳ {stage.fromMonth}–{stage.toMonth}{' '}
+                  <span
+                    className={`ml-1 rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                      stage.isFloating
+                        ? 'bg-amber-600/15 text-amber-900 dark:bg-amber-400/20 dark:text-amber-200'
+                        : 'bg-teal-700/12 text-teal-900 dark:bg-teal-400/20 dark:text-teal-200'
+                    }`}
+                  >
+                    {stage.isFloating ? 'Thả nổi' : 'Cố định'}
+                    {stage.isPreferential ? ' + Ưu đãi' : ''}
+                  </span>
+                </span>
+                <span className="font-mono font-bold text-slate-950 dark:text-white">
+                  {stage.isPreferential ? (
+                    <>
+                      <span className="text-slate-500 dark:text-slate-400">
+                        {formatRate(stage.baseRate)}−{formatRate(stage.preferentialRate)}=
+                      </span>{' '}
+                      <span className={stage.isFloating ? 'text-amber-800 dark:text-amber-300' : 'text-teal-800 dark:text-teal-300'}>
+                        {formatRate(stage.payableRate)}
+                      </span>
+                    </>
+                  ) : (
+                    <span className={stage.isFloating ? 'text-amber-800 dark:text-amber-300' : 'text-slate-900 dark:text-white'}>
+                      {formatRate(stage.payableRate)}/năm
+                    </span>
+                  )}
+                </span>
+              </li>
+            ))}
+          </ul>
+          {result.floatingStartMonth !== null && result.firstFloatingPayment !== null && (
+            <p className="border-t border-slate-200 pt-1.5 font-semibold text-amber-900 dark:border-slate-700/80 dark:text-amber-300">
+              Từ kỳ {result.floatingStartMonth} (thả nổi) trả:{' '}
+              <strong className="font-mono font-bold">{formatVND(result.firstFloatingPayment)}</strong>
+            </p>
+          )}
+        </div>
+      )}
     </div>
   )
 }

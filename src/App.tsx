@@ -407,9 +407,9 @@ export function App() {
                     </p>
                   </div>
                   <div className="rounded-xl bg-black/8 p-2.5 dark:bg-white/10">
-                    <p className="font-bold">2. Hỗ trợ LS cố định → Thả nổi</p>
+                    <p className="font-bold">2. LS cố định → Thả nổi &amp; Ưu đãi độc lập</p>
                     <p className="mt-0.5 opacity-90">
-                      Trong số tháng hỗ trợ cố định, áp dụng <strong>LS cố định − LS ưu đãi</strong>; hết thời gian hỗ trợ sẽ chuyển sang <strong>LS thả nổi</strong> và tự tính lại số tiền trả hàng tháng.
+                      <strong>Thời gian ưu đãi</strong> độc lập với <strong>thời gian LS cố định</strong>. Nếu ưu đãi dài hơn thời gian cố định, mức giảm ưu đãi vẫn tiếp tục trừ trực tiếp vào <strong>LS thả nổi</strong> cho đến hết số tháng ưu đãi.
                     </p>
                   </div>
                   <div className="rounded-xl bg-black/8 p-2.5 dark:bg-white/10">

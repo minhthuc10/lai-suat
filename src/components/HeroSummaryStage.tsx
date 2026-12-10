@@ -79,7 +79,15 @@ export function HeroSummaryStage({ input, result, isDark }: HeroSummaryStageProp
             <>
               Cố định <strong className="font-semibold text-white">{formatRate(input.payableRate)}</strong> (
               {result.effectiveFixedMonths}th) → Thả nổi{' '}
-              <strong className="font-semibold text-amber-200">{formatRate(input.floatingRate)}/năm</strong>
+              <strong className="font-semibold text-amber-200">
+                {formatRate(result.firstFloatingPayableRate ?? input.floatingRate)}/năm
+              </strong>
+              {result.firstFloatingPayableRate !== null &&
+                result.firstFloatingPayableRate < input.floatingRate && (
+                  <span className="ml-1 font-semibold text-emerald-200">
+                    (đã trừ ưu đãi)
+                  </span>
+                )}
             </>
           ) : (
             <>
