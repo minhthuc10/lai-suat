@@ -67,7 +67,7 @@ export function ScheduleTable({ result }: ScheduleTableProps) {
         <div>
           <h3 className="text-sm font-bold text-slate-950 dark:text-white">Lịch trả nợ chi tiết</h3>
           <p className="text-xs font-medium text-slate-600 dark:text-slate-300">
-            Đầy đủ dư nợ, 3 cột lãi suất (cố định · ưu đãi · phải trả) và số tiền trả mỗi kỳ
+            Giải ngân {result.firstPeriod.disbursementDateLabel} · Kỳ 1 đến hạn {result.firstPeriod.dueDateLabel} ({result.firstPeriod.days} ngày)
           </p>
         </div>
         <GlassTabs
@@ -87,8 +87,9 @@ export function ScheduleTable({ result }: ScheduleTableProps) {
           <thead className="sticky top-0 z-10 bg-slate-100 text-[11px] font-bold text-slate-800 dark:bg-[#152638] dark:text-slate-100">
             <tr className="border-b border-slate-300 dark:border-slate-700">
               <th className="sticky left-0 z-20 bg-slate-100 px-3 py-2.5 text-left dark:bg-[#152638]">
-                {groupMode === 'monthly' ? 'Kỳ / Tháng' : 'Năm'}
+                {groupMode === 'monthly' ? 'Kỳ / Ngày trả' : 'Năm'}
               </th>
+              {groupMode === 'monthly' && <th className="px-2 py-2.5 text-slate-700 dark:text-slate-300">Số ngày</th>}
               <th className="px-2.5 py-2.5">Dư nợ đầu kỳ</th>
               <th className="px-2 py-2.5 text-slate-800 dark:text-slate-200">LS cố định</th>
               <th className="px-2 py-2.5 text-emerald-800 dark:text-emerald-300">LS ưu đãi</th>
@@ -103,8 +104,9 @@ export function ScheduleTable({ result }: ScheduleTableProps) {
           <tbody className="divide-y divide-slate-200 font-mono text-[11.5px] dark:divide-slate-800">
             {groupMode === 'monthly'
               ? result.schedule.map((row, idx) => {
-                  const stripeBg =
-                    idx % 2 === 1
+                  const stripeBg = row.isProratedFirstPeriod
+                    ? 'bg-teal-50/75 dark:bg-teal-950/35'
+                    : idx % 2 === 1
                       ? 'bg-slate-50/90 dark:bg-[#122232]'
                       : 'bg-white dark:bg-[#0e1b28]'
                   return (
@@ -116,11 +118,17 @@ export function ScheduleTable({ result }: ScheduleTableProps) {
                         className={`sticky left-0 ${stripeBg} px-3 py-2 text-left font-sans font-semibold text-slate-900 dark:text-slate-100`}
                       >
                         <div className="flex items-center gap-1.5">
-                          <span className="inline-flex min-w-6 items-center justify-center rounded-md bg-slate-200/90 px-1 py-0.5 font-mono text-[10.5px] font-bold text-slate-800 dark:bg-slate-700/80 dark:text-slate-100">
+                          <span
+                            className={`inline-flex min-w-6 items-center justify-center rounded-md px-1 py-0.5 font-mono text-[10.5px] font-bold ${
+                              row.isProratedFirstPeriod
+                                ? 'bg-teal-700 text-white dark:bg-teal-400 dark:text-slate-950'
+                                : 'bg-slate-200/90 text-slate-800 dark:bg-slate-700/80 dark:text-slate-100'
+                            }`}
+                          >
                             {row.month}
                           </span>
-                          <span className="text-[11px] font-medium text-slate-700 dark:text-slate-300">
-                            {row.dateLabel}
+                          <span className="font-mono text-[11px] font-medium text-slate-800 dark:text-slate-200">
+                            {row.dueDateLabel}
                           </span>
                           {row.isPreferential && (
                             <span
@@ -129,6 +137,16 @@ export function ScheduleTable({ result }: ScheduleTableProps) {
                             />
                           )}
                         </div>
+                      </td>
+                      <td
+                        className={`px-2 py-2 ${
+                          row.isProratedFirstPeriod
+                            ? 'font-bold text-teal-900 dark:text-teal-300'
+                            : 'text-slate-600 dark:text-slate-400'
+                        }`}
+                        title={`Từ ${row.periodStartLabel} đến ${row.dueDateLabel}`}
+                      >
+                        {row.daysInPeriod}d
                       </td>
                       <td className="px-2.5 py-2 text-slate-800 dark:text-slate-200">
                         {formatVND(row.openingBalance)}
@@ -216,6 +234,9 @@ export function ScheduleTable({ result }: ScheduleTableProps) {
               <td className="sticky left-0 bg-slate-100 px-3 py-2.5 text-left font-sans font-extrabold dark:bg-[#152638]">
                 Tổng cộng
               </td>
+              {groupMode === 'monthly' && (
+                <td className="px-2 py-2.5 text-slate-500 dark:text-slate-400">—</td>
+              )}
               <td className="px-2.5 py-2.5 text-slate-500 dark:text-slate-400">—</td>
               <td className="px-2 py-2.5 text-slate-500 dark:text-slate-400">—</td>
               <td className="px-2 py-2.5 text-emerald-800 dark:text-emerald-300">

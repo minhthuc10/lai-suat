@@ -88,17 +88,17 @@ export function HeroSummaryStage({ input, result, isDark }: HeroSummaryStageProp
       <div className="relative grid grid-cols-1 gap-3 md:grid-cols-3">
         <GlassCard
           role="group"
-          aria-label="Số tiền trả hàng tháng"
+          aria-label="Số tiền trả kỳ đầu tiên"
           tint={cardTint}
           blur={4}
           className="flex flex-col justify-between rounded-[22px] p-4"
         >
           <div className="flex items-center justify-between gap-1.5">
             <span className="whitespace-nowrap text-[11px] font-bold tracking-wider text-slate-700 uppercase dark:text-slate-200">
-              {isConstantMonthly ? 'Trả hàng tháng' : 'Trả tháng đầu'}
+              Kỳ 1 · {result.firstPeriod.dueDateLabel}
             </span>
             <span className="whitespace-nowrap rounded-md bg-teal-700/12 px-1.5 py-0.5 text-[11px] font-bold tabular-nums text-teal-900 dark:bg-teal-400/20 dark:text-teal-200">
-              {input.termMonths} kỳ
+              {result.firstPeriod.days} ngày
             </span>
           </div>
           <p className="mt-2 whitespace-nowrap font-mono text-[19px] leading-tight font-bold tracking-tight text-slate-950 tabular-nums xl:text-[23px] dark:text-white">
@@ -107,15 +107,13 @@ export function HeroSummaryStage({ input, result, isDark }: HeroSummaryStageProp
           <div className="mt-2.5 flex items-center justify-between gap-1.5 border-t border-slate-900/12 pt-2 text-[11px] font-medium whitespace-nowrap text-slate-700 tabular-nums dark:border-white/15 dark:text-slate-200">
             {isConstantMonthly ? (
               <>
-                <span>Cố định mỗi kỳ</span>
-                <span className="font-semibold text-slate-900 dark:text-white">
-                  {formatVNDCompact(result.averageMonthlyPayment)}/th
-                </span>
+                <span>Từ kỳ 2: {formatVNDCompact(result.secondMonthPayment)}</span>
+                <span className="font-semibold text-slate-900 dark:text-white">{input.termMonths} kỳ</span>
               </>
             ) : (
               <>
+                <span>Kỳ 2: {formatVNDCompact(result.secondMonthPayment)}</span>
                 <span>Cuối: {formatVNDCompact(result.lastMonthPayment)}</span>
-                <span>TB: {formatVNDCompact(result.averageMonthlyPayment)}</span>
               </>
             )}
           </div>

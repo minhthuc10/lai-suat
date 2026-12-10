@@ -20,13 +20,26 @@ export interface LoanInput {
   preferentialAllTerm: boolean
   /** Số tháng được hưởng ưu đãi (khi preferentialAllTerm = false) */
   preferentialMonths: number
-  /** Tháng bắt đầu trả nợ (YYYY-MM) */
-  startMonth: string
+  /** Ngày giải ngân đợt 1 (YYYY-MM-DD) */
+  disbursementDate: string
+  /** Ngày thanh toán định kỳ hàng tháng (1..31) */
+  monthlyDueDay: number
+  /** Nếu ngày giải ngân trước ngày định kỳ trong cùng tháng, có dời kỳ 1 sang tháng sau không */
+  shiftFirstPeriodToNextMonth: boolean
 }
 
 export interface MonthlyScheduleRow {
   month: number
+  /** Ngày bắt đầu tính lãi của kỳ (dd/MM/yyyy) */
+  periodStartLabel: string
+  /** Ngày đến hạn thanh toán (dd/MM/yyyy) */
+  dueDateLabel: string
+  /** Nhãn tháng/năm ngắn (T12/2026) */
   dateLabel: string
+  /** Số ngày thực tế trong kỳ */
+  daysInPeriod: number
+  /** Kỳ đầu tính lãi theo số ngày thực tế / 365 */
+  isProratedFirstPeriod: boolean
   openingBalance: number
   fixedRate: number
   preferentialRate: number
@@ -51,9 +64,23 @@ export interface MethodComparison {
   interestDifference: number
 }
 
+export interface FirstPeriodInfo {
+  disbursementDateLabel: string
+  dueDateLabel: string
+  days: number
+  /** True when disbursement day < monthly due day in the same month (so user may optionally shift to next month) */
+  canShiftToNextMonth: boolean
+  isShiftedToNextMonth: boolean
+  interestPayment: number
+  principalPayment: number
+  totalPayment: number
+}
+
 export interface LoanCalculationResult {
   schedule: MonthlyScheduleRow[]
+  firstPeriod: FirstPeriodInfo
   firstMonthPayment: number
+  secondMonthPayment: number
   lastMonthPayment: number
   maxMonthlyPayment: number
   minMonthlyPayment: number
@@ -74,22 +101,88 @@ export interface SavedScenario {
   input: LoanInput
 }
 
-function parseStartMonth(startMonth: string): { year: number; monthIndex: number } {
-  const match = /^(\d{4})-(\d{2})$/.exec(startMonth)
-  if (match) {
-    const year = Number(match[1])
-    const monthIndex = Math.max(0, Math.min(11, Number(match[2]) - 1))
-    return { year, monthIndex }
-  }
-  const now = new Date()
-  return { year: now.getFullYear(), monthIndex: now.getMonth() }
+interface CalendarDate {
+  year: number
+  month: number // 1..12
+  day: number // 1..31
 }
 
-function formatMonthLabel(startYear: number, startMonthIndex: number, offset: number): string {
-  const total = startYear * 12 + startMonthIndex + offset
-  const year = Math.floor(total / 12)
-  const month = (total % 12) + 1
-  return `T${String(month).padStart(2, '0')}/${year}`
+const MS_PER_DAY = 24 * 60 * 60 * 1000
+
+function daysInMonth(year: number, month: number): number {
+  return new Date(Date.UTC(year, month, 0)).getUTCDate()
+}
+
+function clampDate(year: number, month: number, desiredDay: number): CalendarDate {
+  const maxDay = daysInMonth(year, month)
+  return {
+    year,
+    month,
+    day: Math.max(1, Math.min(maxDay, Math.round(desiredDay))),
+  }
+}
+
+function addMonthsClamped(year: number, month: number, offsetMonths: number, desiredDay: number): CalendarDate {
+  const zeroBased = year * 12 + (month - 1) + offsetMonths
+  const targetYear = Math.floor(zeroBased / 12)
+  const targetMonth = (zeroBased % 12) + 1
+  return clampDate(targetYear, targetMonth, desiredDay)
+}
+
+function toUtcMs(d: CalendarDate): number {
+  return Date.UTC(d.year, d.month - 1, d.day)
+}
+
+function daysBetween(start: CalendarDate, end: CalendarDate): number {
+  return Math.max(1, Math.round((toUtcMs(end) - toUtcMs(start)) / MS_PER_DAY))
+}
+
+function parseIsoDate(iso: string): CalendarDate {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec((iso ?? '').trim())
+  if (match) {
+    const year = Math.max(1970, Math.min(2100, Number(match[1])))
+    const month = Math.max(1, Math.min(12, Number(match[2])))
+    const day = Math.max(1, Math.min(daysInMonth(year, month), Number(match[3])))
+    return { year, month, day }
+  }
+  const now = new Date()
+  return {
+    year: now.getFullYear(),
+    month: now.getMonth() + 1,
+    day: now.getDate(),
+  }
+}
+
+export function formatCalendarDate(d: CalendarDate): string {
+  return `${String(d.day).padStart(2, '0')}/${String(d.month).padStart(2, '0')}/${d.year}`
+}
+
+function formatMonthShort(d: CalendarDate): string {
+  return `T${String(d.month).padStart(2, '0')}/${d.year}`
+}
+
+function resolveFirstDueDate(
+  disbursement: CalendarDate,
+  monthlyDueDay: number,
+  shiftFirstPeriodToNextMonth: boolean,
+): { firstDue: CalendarDate; canShiftToNextMonth: boolean; isShifted: boolean } {
+  const safeDueDay = Math.max(1, Math.min(31, Math.round(Number.isFinite(monthlyDueDay) ? monthlyDueDay : 25)))
+  const sameMonthDue = clampDate(disbursement.year, disbursement.month, safeDueDay)
+  const canShiftToNextMonth = toUtcMs(sameMonthDue) > toUtcMs(disbursement)
+
+  if (canShiftToNextMonth && !shiftFirstPeriodToNextMonth) {
+    return {
+      firstDue: sameMonthDue,
+      canShiftToNextMonth: true,
+      isShifted: false,
+    }
+  }
+
+  return {
+    firstDue: addMonthsClamped(disbursement.year, disbursement.month, 1, safeDueDay),
+    canShiftToNextMonth,
+    isShifted: canShiftToNextMonth && shiftFirstPeriodToNextMonth,
+  }
 }
 
 function calculatePmt(balance: number, monthlyRate: number, remainingMonths: number): number {
@@ -109,7 +202,13 @@ function computeCoreSchedule(input: LoanInput): Omit<LoanCalculationResult, 'com
     ? termMonths
     : Math.max(0, Math.min(termMonths, Math.round(input.preferentialMonths)))
 
-  const { year: startYear, monthIndex: startMonthIndex } = parseStartMonth(input.startMonth)
+  const disbursement = parseIsoDate(input.disbursementDate)
+  const safeDueDay = Math.max(1, Math.min(31, Math.round(Number.isFinite(input.monthlyDueDay) ? input.monthlyDueDay : 25)))
+  const { firstDue, canShiftToNextMonth, isShifted } = resolveFirstDueDate(
+    disbursement,
+    safeDueDay,
+    Boolean(input.shiftFirstPeriodToNextMonth),
+  )
 
   const schedule: MonthlyScheduleRow[] = []
   let balance = principal
@@ -119,8 +218,14 @@ function computeCoreSchedule(input: LoanInput): Omit<LoanCalculationResult, 'com
 
   let currentEmi = 0
   let lastEmiRate = -1
+  let prevDate: CalendarDate = disbursement
 
   for (let m = 1; m <= termMonths; m++) {
+    const dueDate =
+      m === 1 ? firstDue : addMonthsClamped(firstDue.year, firstDue.month, m - 1, safeDueDay)
+    const daysInPeriod = daysBetween(prevDate, dueDate)
+    const isProratedFirstPeriod = m === 1
+
     const isPreferential = m <= activePreferentialMonths && (preferentialRate > 0 || payableRate !== fixedRate)
     const rowFixedRate = fixedRate
     const rowPayableRate = m <= activePreferentialMonths ? payableRate : fixedRate
@@ -132,8 +237,13 @@ function computeCoreSchedule(input: LoanInput): Omit<LoanCalculationResult, 'com
     const openingBalance = balance
     const interestBase = input.method === 'reducing' ? openingBalance : principal
 
-    const interestPayment = interestBase * monthlyPayableRate
-    const fixedInterestBaseline = interestBase * monthlyFixedRate
+    // Kỳ 1 tính lãi theo số ngày thực tế từ ngày giải ngân đợt 1 đến ngày thanh toán định kỳ (chuẩn /365 ngày)
+    const interestPayment = isProratedFirstPeriod
+      ? interestBase * (rowPayableRate / 100) * (daysInPeriod / 365)
+      : interestBase * monthlyPayableRate
+    const fixedInterestBaseline = isProratedFirstPeriod
+      ? interestBase * (rowFixedRate / 100) * (daysInPeriod / 365)
+      : interestBase * monthlyFixedRate
     const interestSaved = Math.max(0, fixedInterestBaseline - interestPayment)
 
     let principalPayment: number
@@ -141,11 +251,18 @@ function computeCoreSchedule(input: LoanInput): Omit<LoanCalculationResult, 'com
       principalPayment = openingBalance
     } else if (input.method === 'reducing' && input.reducingVariant === 'emi') {
       const remainingMonths = termMonths - m + 1
-      if (rowPayableRate !== lastEmiRate || m === 1) {
-        currentEmi = calculatePmt(openingBalance, monthlyPayableRate, remainingMonths)
-        lastEmiRate = rowPayableRate
+      if (m === 1) {
+        const standardFirstPmt = calculatePmt(openingBalance, monthlyPayableRate, remainingMonths)
+        const standardFirstInterest = openingBalance * monthlyPayableRate
+        principalPayment = Math.min(openingBalance, Math.max(0, standardFirstPmt - standardFirstInterest))
+        lastEmiRate = -1 // Recalculate constant EMI cleanly for periods 2..N
+      } else {
+        if (rowPayableRate !== lastEmiRate || m === 2) {
+          currentEmi = calculatePmt(openingBalance, monthlyPayableRate, remainingMonths)
+          lastEmiRate = rowPayableRate
+        }
+        principalPayment = Math.min(openingBalance, Math.max(0, currentEmi - interestPayment))
       }
-      principalPayment = Math.min(openingBalance, Math.max(0, currentEmi - interestPayment))
     } else {
       principalPayment = principal / termMonths
     }
@@ -160,7 +277,11 @@ function computeCoreSchedule(input: LoanInput): Omit<LoanCalculationResult, 'com
 
     schedule.push({
       month: m,
-      dateLabel: formatMonthLabel(startYear, startMonthIndex, m - 1),
+      periodStartLabel: formatCalendarDate(prevDate),
+      dueDateLabel: formatCalendarDate(dueDate),
+      dateLabel: formatMonthShort(dueDate),
+      daysInPeriod,
+      isProratedFirstPeriod,
       openingBalance,
       fixedRate: rowFixedRate,
       preferentialRate: rowPreferentialRate,
@@ -175,6 +296,8 @@ function computeCoreSchedule(input: LoanInput): Omit<LoanCalculationResult, 'com
       cumulativeInterest,
       isPreferential,
     })
+
+    prevDate = dueDate
   }
 
   const totalInterest = cumulativeInterest
@@ -182,7 +305,9 @@ function computeCoreSchedule(input: LoanInput): Omit<LoanCalculationResult, 'com
   const totalInterestSaved = Math.max(0, totalFixedInterest - totalInterest)
 
   const payments = schedule.map((r) => r.totalPayment)
+  const firstRow = schedule[0]
   const firstMonthPayment = payments[0] ?? 0
+  const secondMonthPayment = payments[1] ?? firstMonthPayment
   const lastMonthPayment = payments[payments.length - 1] ?? 0
   const maxMonthlyPayment = payments.length > 0 ? Math.max(...payments) : 0
   const minMonthlyPayment = payments.length > 0 ? Math.min(...payments) : 0
@@ -192,7 +317,18 @@ function computeCoreSchedule(input: LoanInput): Omit<LoanCalculationResult, 'com
 
   return {
     schedule,
+    firstPeriod: {
+      disbursementDateLabel: formatCalendarDate(disbursement),
+      dueDateLabel: firstRow ? firstRow.dueDateLabel : formatCalendarDate(firstDue),
+      days: firstRow ? firstRow.daysInPeriod : daysBetween(disbursement, firstDue),
+      canShiftToNextMonth,
+      isShiftedToNextMonth: isShifted,
+      interestPayment: firstRow ? firstRow.interestPayment : 0,
+      principalPayment: firstRow ? firstRow.principalPayment : 0,
+      totalPayment: firstRow ? firstRow.totalPayment : 0,
+    },
     firstMonthPayment,
+    secondMonthPayment,
     lastMonthPayment,
     maxMonthlyPayment,
     minMonthlyPayment,
@@ -262,6 +398,9 @@ export function exportScheduleToCsv(input: LoanInput, result: LoanCalculationRes
 
   const metaLines = [
     `"Phương thức tính lãi","${methodLabel}"`,
+    `"Ngày giải ngân đợt 1","${result.firstPeriod.disbursementDateLabel}"`,
+    `"Ngày thanh toán định kỳ hàng tháng","Ngày ${input.monthlyDueDay}"`,
+    `"Kỳ 1 đến hạn","${result.firstPeriod.dueDateLabel} (${result.firstPeriod.days} ngày)"`,
     `"Số tiền vay (VND)","${Math.round(input.principal)}"`,
     `"Thời hạn vay (tháng)","${input.termMonths}"`,
     `"Lãi suất cố định (%/năm)","${input.fixedRate}"`,
@@ -275,7 +414,8 @@ export function exportScheduleToCsv(input: LoanInput, result: LoanCalculationRes
 
   const headers = [
     'Kỳ',
-    'Tháng/Năm',
+    'Ngày thanh toán',
+    'Số ngày',
     'Dư nợ đầu kỳ (VND)',
     'LS cố định (%/năm)',
     'LS được ưu đãi (%/năm)',
@@ -283,14 +423,15 @@ export function exportScheduleToCsv(input: LoanInput, result: LoanCalculationRes
     'Tiền gốc (VND)',
     'Tiền lãi phải trả (VND)',
     'Lãi tiết kiệm (VND)',
-    'Tổng trả hàng tháng (VND)',
+    'Tổng trả trong kỳ (VND)',
     'Dư nợ cuối kỳ (VND)',
   ]
 
   const rows = result.schedule.map((row) =>
     [
       row.month,
-      row.dateLabel,
+      row.dueDateLabel,
+      row.daysInPeriod,
       Math.round(row.openingBalance),
       row.fixedRate.toFixed(2),
       row.preferentialRate.toFixed(2),
@@ -306,10 +447,9 @@ export function exportScheduleToCsv(input: LoanInput, result: LoanCalculationRes
   return BOM + [...metaLines, headers.join(','), ...rows].join('\n')
 }
 
-export function getDefaultStartMonth(): string {
+export function getDefaultDisbursementDate(): string {
   const now = new Date()
-  const next = new Date(now.getFullYear(), now.getMonth() + 1, 1)
-  return `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, '0')}`
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
 }
 
 export const DEFAULT_LOAN_INPUT: LoanInput = {
@@ -322,5 +462,7 @@ export const DEFAULT_LOAN_INPUT: LoanInput = {
   payableRate: 7.5,
   preferentialAllTerm: true,
   preferentialMonths: 24,
-  startMonth: getDefaultStartMonth(),
+  disbursementDate: getDefaultDisbursementDate(),
+  monthlyDueDay: 25,
+  shiftFirstPeriodToNextMonth: false,
 }
