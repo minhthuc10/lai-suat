@@ -15,6 +15,7 @@ import { HugeiconsIcon } from '@hugeicons/react'
 import { Field, FieldLabel } from '@ui-sdk/react/field'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 
+import { DisbursementTranchesSection } from '@/components/DisbursementTranchesSection'
 import { HeroSummaryStage } from '@/components/HeroSummaryStage'
 import { LoanCharts } from '@/components/LoanCharts'
 import { RateInputSection } from '@/components/RateInputSection'
@@ -398,9 +399,9 @@ export function App() {
                 </GlassPopoverDescription>
                 <div className="mt-2.5 space-y-2 text-xs leading-relaxed">
                   <div className="rounded-xl bg-black/8 p-2.5 dark:bg-white/10">
-                    <p className="font-bold">1. Kỳ đầu tiên (theo ngày thực tế)</p>
+                    <p className="font-bold">1. Kỳ đầu &amp; giải ngân nhiều đợt</p>
                     <p className="mt-0.5 opacity-90">
-                      Lãi kỳ 1 = <strong>Dư nợ</strong> × LS phải trả × (<strong>Số ngày từ ngày giải ngân đợt 1 đến ngày định kỳ</strong> / 365).
+                      Kỳ 1 và mỗi <strong>đợt giải ngân thêm</strong> tính lãi theo ngày thực tế đến ngày định kỳ (<strong>Số tiền × LS phải trả × Số ngày / 365</strong>), sau đó cộng vào dư nợ để phân bổ gốc cho các kỳ còn lại.
                     </p>
                   </div>
                   <div className="rounded-xl bg-black/8 p-2.5 dark:bg-white/10">
@@ -412,7 +413,7 @@ export function App() {
                   <div className="rounded-xl bg-black/8 p-2.5 dark:bg-white/10">
                     <p className="font-bold">3. Dư nợ gốc (Lãi phẳng)</p>
                     <p className="mt-0.5 opacity-90">
-                      Tiền lãi tính cố định trên <strong>Số tiền vay ban đầu</strong> × (LS phải trả / 12).
+                      Tiền lãi tính cố định trên <strong>Tổng gốc đã giải ngân</strong> × (LS phải trả / 12).
                     </p>
                   </div>
                 </div>
@@ -470,7 +471,7 @@ export function App() {
                 htmlFor="input-principal"
                 className="text-xs font-bold tracking-wider text-slate-900 uppercase dark:text-slate-100"
               >
-                Số tiền vay
+                {result.totalDisbursementCount > 1 ? 'Số tiền vay (Đợt 1)' : 'Số tiền vay'}
               </label>
               <span className="font-mono text-xs font-bold tabular-nums text-teal-800 dark:text-teal-300">
                 {formatVNDCompact(input.principal)}
@@ -491,7 +492,7 @@ export function App() {
                 value={principalText}
                 onValueChange={handlePrincipalInputChange}
                 placeholder="1.500.000.000"
-                aria-label="Số tiền vay bằng VND"
+                aria-label="Số tiền vay đợt 1 bằng VND"
               />
             </Field>
 
@@ -534,135 +535,13 @@ export function App() {
             onChange={patchInput}
           />
 
-          {/* First Disbursement Date & Monthly Recurring Due Day */}
-          <div className="space-y-3 rounded-2xl border border-slate-300/80 bg-slate-100/90 p-3.5 dark:border-slate-700/80 dark:bg-[#132334]">
-            <div>
-              <h2 className="text-xs font-bold tracking-wider text-slate-900 uppercase dark:text-slate-100">
-                Giải ngân đợt 1 &amp; Ngày trả định kỳ
-              </h2>
-              <p className="mt-0.5 text-[11px] font-medium text-slate-600 dark:text-slate-300">
-                Kỳ đầu tiên tính lãi theo số ngày thực tế đến ngày định kỳ hàng tháng
-              </p>
-            </div>
-
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-              <Field name="disbursementDate" className="flex flex-col gap-1.5">
-                <FieldLabel className="text-[11px] font-bold text-slate-800 dark:text-slate-200">
-                  Ngày giải ngân đợt 1
-                </FieldLabel>
-                <GlassInput
-                  id="input-disbursement-date"
-                  size="md"
-                  material="tinted"
-                  className="w-full bg-white text-slate-950 ring-1 ring-slate-300/90 dark:bg-[#0b1622] dark:text-white dark:ring-slate-600/80"
-                  inputClassName="font-mono text-xs font-semibold tabular-nums text-slate-950 dark:text-white"
-                  type="date"
-                  clearable={false}
-                  value={input.disbursementDate}
-                  onValueChange={(val) => {
-                    if (val) patchInput({ disbursementDate: val })
-                  }}
-                />
-              </Field>
-
-              <Field name="monthlyDueDay" className="flex flex-col gap-1.5">
-                <FieldLabel className="text-[11px] font-bold text-slate-800 dark:text-slate-200">
-                  Ngày trả định kỳ
-                </FieldLabel>
-                <GlassInput
-                  id="input-due-day"
-                  size="md"
-                  material="tinted"
-                  className="w-full bg-white text-slate-950 ring-1 ring-slate-300/90 dark:bg-[#0b1622] dark:text-white dark:ring-slate-600/80"
-                  inputClassName="font-mono font-bold tabular-nums text-slate-950 dark:text-white"
-                  type="number"
-                  min={1}
-                  max={31}
-                  clearable={false}
-                  end={
-                    <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-                      hàng tháng
-                    </span>
-                  }
-                  value={String(input.monthlyDueDay)}
-                  onValueChange={(raw) => {
-                    const num = Number(raw)
-                    if (!Number.isFinite(num) || num < 1) return
-                    patchInput({ monthlyDueDay: Math.max(1, Math.min(31, Math.round(num))) })
-                  }}
-                />
-              </Field>
-            </div>
-
-            {/* Quick recurring due day chips */}
-            <div className="flex flex-wrap items-center gap-1.5">
-              {[5, 10, 15, 20, 25].map((day) => (
-                <button
-                  key={day}
-                  type="button"
-                  onClick={() => patchInput({ monthlyDueDay: day })}
-                  className={`rounded-full px-2.5 py-1 text-[11px] font-semibold tabular-nums transition-colors ${
-                    input.monthlyDueDay === day
-                      ? 'bg-teal-700 text-white dark:bg-teal-400 dark:text-slate-950'
-                      : 'bg-white text-slate-800 ring-1 ring-slate-300 hover:bg-slate-200/70 dark:bg-[#0b1622] dark:text-slate-200 dark:ring-slate-600 dark:hover:bg-slate-800'
-                  }`}
-                >
-                  Ngày {day}
-                </button>
-              ))}
-            </div>
-
-            {/* Live Period 1 calculation summary */}
-            <div className="space-y-1.5 rounded-xl border border-teal-600/30 bg-teal-50/75 px-3 py-2.5 text-xs tabular-nums dark:border-teal-400/30 dark:bg-teal-950/50">
-              <div className="flex flex-wrap items-center justify-between gap-1.5">
-                <span className="font-semibold text-teal-950 dark:text-teal-200">
-                  Kỳ 1: {result.firstPeriod.disbursementDateLabel} → {result.firstPeriod.dueDateLabel}
-                </span>
-                <span className="rounded-md bg-teal-700 px-1.5 py-0.5 font-mono text-[11px] font-bold text-white dark:bg-teal-400 dark:text-slate-950">
-                  {result.firstPeriod.days} ngày
-                </span>
-              </div>
-              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-medium text-slate-700 dark:text-slate-200">
-                <span>
-                  Lãi kỳ 1:{' '}
-                  <strong className="font-mono font-bold text-amber-900 dark:text-amber-300">
-                    {formatVND(result.firstPeriod.interestPayment)}
-                  </strong>
-                </span>
-                <span>
-                  Tổng trả kỳ 1:{' '}
-                  <strong className="font-mono font-bold text-slate-950 dark:text-white">
-                    {formatVND(result.firstPeriod.totalPayment)}
-                  </strong>
-                </span>
-              </div>
-            </div>
-
-            {/* Optional shift to next month when disbursement day < due day in same month */}
-            {result.firstPeriod.canShiftToNextMonth && (
-              <div className="flex items-center justify-between gap-3 border-t border-slate-300/70 pt-2.5 dark:border-slate-700/80">
-                <div className="min-w-0">
-                  <p className="text-xs font-bold text-slate-900 dark:text-slate-100">
-                    Dời kỳ 1 sang tháng kế tiếp
-                  </p>
-                  <p className="text-[11px] font-medium text-slate-600 dark:text-slate-300">
-                    {input.shiftFirstPeriodToNextMonth
-                      ? 'Đang gộp kỳ 1 sang ngày định kỳ của tháng sau'
-                      : 'Đang thu kỳ 1 ngay tại ngày định kỳ trong cùng tháng giải ngân'}
-                  </p>
-                </div>
-                <Switch
-                  label=""
-                  aria-label="Dời kỳ thanh toán đầu tiên sang tháng kế tiếp"
-                  size="sm"
-                  color={isDark ? '#14b8a6' : '#0f766e'}
-                  theme={controlTheme}
-                  checked={input.shiftFirstPeriodToNextMonth}
-                  onChange={(checked) => patchInput({ shiftFirstPeriodToNextMonth: checked })}
-                />
-              </div>
-            )}
-          </div>
+          {/* First Disbursement Date, Monthly Recurring Due Day & Subsequent Disbursement Tranches */}
+          <DisbursementTranchesSection
+            input={input}
+            result={result}
+            isDark={isDark}
+            onChange={patchInput}
+          />
 
           {/* Loan Term */}
           <div className="space-y-3 rounded-2xl border border-slate-300/80 bg-slate-100/90 p-3.5 dark:border-slate-700/80 dark:bg-[#132334]">

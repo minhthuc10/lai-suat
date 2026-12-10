@@ -169,6 +169,7 @@ export function HeroSummaryStage({ input, result, isDark }: HeroSummaryStageProp
             </span>
             <span className="whitespace-nowrap rounded-md bg-sky-700/12 px-1.5 py-0.5 text-[11px] font-bold tabular-nums text-sky-900 dark:bg-sky-400/20 dark:text-sky-200">
               Gốc {formatVNDCompact(result.totalPrincipal)}
+              {result.totalDisbursementCount > 1 ? ` · ${result.totalDisbursementCount} đợt` : ''}
             </span>
           </div>
           <p className="mt-2 whitespace-nowrap font-mono text-[19px] leading-tight font-bold tracking-tight text-slate-950 tabular-nums xl:text-[23px] dark:text-white">

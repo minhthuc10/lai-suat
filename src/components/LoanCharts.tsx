@@ -23,6 +23,7 @@ interface ChartBucket {
   principal: number
   interest: number
   saved: number
+  disbursed: number
   closingBalance: number
   payableRate: number
 }
@@ -35,10 +36,11 @@ export function LoanCharts({ input, result, isDark, onSwitchMethod }: LoanCharts
     if (rows.length <= 24) {
       return rows.map((r) => ({
         label: `Tháng ${r.month}`,
-        subLabel: r.dateLabel,
+        subLabel: r.dueDateLabel,
         principal: r.principalPayment,
         interest: r.interestPayment,
         saved: r.interestSaved,
+        disbursed: r.disbursedInPeriod,
         closingBalance: r.closingBalance,
         payableRate: r.payableRate,
       }))
@@ -54,6 +56,7 @@ export function LoanCharts({ input, result, isDark, onSwitchMethod }: LoanCharts
         principal: chunk.reduce((s, r) => s + r.principalPayment, 0),
         interest: chunk.reduce((s, r) => s + r.interestPayment, 0),
         saved: chunk.reduce((s, r) => s + r.interestSaved, 0),
+        disbursed: chunk.reduce((s, r) => s + r.disbursedInPeriod, 0),
         closingBalance: last.closingBalance,
         payableRate: chunk.reduce((s, r) => s + r.payableRate, 0) / chunk.length,
       })
@@ -65,7 +68,7 @@ export function LoanCharts({ input, result, isDark, onSwitchMethod }: LoanCharts
     () => Math.max(1, ...buckets.map((b) => b.principal + b.interest)),
     [buckets],
   )
-  const maxBalance = Math.max(1, input.principal)
+  const maxBalance = Math.max(1, result.maxBalance, ...buckets.map((b) => b.closingBalance))
 
   const svgWidth = 760
   const svgHeight = 250
@@ -146,6 +149,11 @@ export function LoanCharts({ input, result, isDark, onSwitchMethod }: LoanCharts
                 </span>
               </div>
               <div className="flex flex-wrap items-center gap-3 font-mono text-[11px] font-semibold">
+                {activeBucket.disbursed > 0 && (
+                  <span className="text-emerald-800 dark:text-emerald-300">
+                    Giải ngân: +{formatVND(activeBucket.disbursed)}
+                  </span>
+                )}
                 <span className="text-sky-900 dark:text-sky-300">
                   Gốc: {formatVND(activeBucket.principal)}
                 </span>
@@ -294,7 +302,7 @@ export function LoanCharts({ input, result, isDark, onSwitchMethod }: LoanCharts
               So sánh Dư nợ giảm dần vs Dư nợ gốc
             </h3>
             <p className="text-xs font-medium text-slate-600 dark:text-slate-300">
-              Cùng khoản vay {formatVNDCompact(input.principal)} trong {input.termMonths} tháng ở mức{' '}
+              Cùng tổng giải ngân {formatVNDCompact(result.totalPrincipal)} trong {input.termMonths} tháng ở mức{' '}
               {formatRate(input.payableRate)}/năm
             </p>
           </div>
