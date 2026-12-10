@@ -14,6 +14,7 @@ interface LoanChartsProps {
   input: LoanInput
   result: LoanCalculationResult
   isDark: boolean
+  isLocked?: boolean
   onSwitchMethod: (method: LoanMethod) => void
 }
 
@@ -29,7 +30,7 @@ interface ChartBucket {
   hasFloating: boolean
 }
 
-export function LoanCharts({ input, result, isDark, onSwitchMethod }: LoanChartsProps) {
+export function LoanCharts({ input, result, isDark, isLocked = false, onSwitchMethod }: LoanChartsProps) {
   const [activeIndex, setActiveIndex] = useState<number | null>(null)
 
   const buckets = useMemo<ChartBucket[]>(() => {
@@ -319,6 +320,7 @@ export function LoanCharts({ input, result, isDark, onSwitchMethod }: LoanCharts
           <GlassButton
             size="sm"
             material="tinted"
+            disabled={isLocked}
             className="bg-slate-900 text-white dark:bg-teal-500 dark:text-slate-950"
             onClick={() => onSwitchMethod(comparison.otherMethod)}
           >

@@ -8,6 +8,8 @@ import {
   Moon02Icon,
   RotateLeft01Icon,
   SmartPhone01Icon,
+  SquareLock02Icon,
+  SquareUnlock02Icon,
   Sun03Icon,
   TableIcon,
 } from '@hugeicons/core-free-icons'
@@ -65,6 +67,7 @@ import {
 
 const STORAGE_INPUT_KEY = 'lai-suat:current-input:v1'
 const STORAGE_SCENARIOS_KEY = 'lai-suat:saved-scenarios:v1'
+const STORAGE_LOCKED_KEY = 'lai-suat:locked:v1'
 
 interface LoanPreset {
   id: string
@@ -166,6 +169,15 @@ function loadSavedScenarios(): SavedScenario[] {
   }
 }
 
+function loadStoredLocked(): boolean {
+  if (typeof window === 'undefined') return false
+  try {
+    return window.localStorage.getItem(STORAGE_LOCKED_KEY) === 'true'
+  } catch {
+    return false
+  }
+}
+
 function formatPrincipalDigits(amount: number): string {
   if (!Number.isFinite(amount) || amount <= 0) return '0'
   return Math.round(amount).toLocaleString('vi-VN')
@@ -179,6 +191,7 @@ function parsePrincipalDigits(text: string): number {
 
 export function App() {
   const { isDark, toggleTheme } = useTheme()
+  const [isLocked, setIsLocked] = useState<boolean>(loadStoredLocked)
   const [input, setInput] = useState<LoanInput>(loadStoredInput)
   const [principalText, setPrincipalText] = useState(() => formatPrincipalDigits(loadStoredInput().principal))
   const [termUnit, setTermUnit] = useState<'months' | 'years'>(() =>
@@ -212,18 +225,46 @@ export function App() {
     }
   }, [scenarios])
 
-  const patchInput = useCallback((patch: Partial<LoanInput>) => {
-    setSelectedPreset(null)
-    setInput((prev) => {
-      const next = { ...prev, ...patch }
-      if (patch.principal !== undefined) {
-        setPrincipalText(formatPrincipalDigits(patch.principal))
-      }
-      return next
-    })
-  }, [])
+  // Persist read-only lock state offline
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(STORAGE_LOCKED_KEY, String(isLocked))
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [isLocked])
+
+  const toggleLock = useCallback(() => {
+    const next = !isLocked
+    setIsLocked(next)
+    if (next) {
+      toast.info('Đã khóa chỉnh sửa', {
+        description: 'Trang đang ở chế độ chỉ xem để tránh thay đổi nhầm thông số.',
+      })
+    } else {
+      toast.success('Đã mở khóa chỉnh sửa', {
+        description: 'Bạn có thể điều chỉnh lại các thông số khoản vay.',
+      })
+    }
+  }, [isLocked])
+
+  const patchInput = useCallback(
+    (patch: Partial<LoanInput>) => {
+      if (isLocked) return
+      setSelectedPreset(null)
+      setInput((prev) => {
+        const next = { ...prev, ...patch }
+        if (patch.principal !== undefined) {
+          setPrincipalText(formatPrincipalDigits(patch.principal))
+        }
+        return next
+      })
+    },
+    [isLocked],
+  )
 
   const handlePrincipalInputChange = (raw: string) => {
+    if (isLocked) return
     const parsed = parsePrincipalDigits(raw)
     setPrincipalText(raw.trim() === '' ? '' : formatPrincipalDigits(parsed))
     setSelectedPreset(null)
@@ -231,6 +272,7 @@ export function App() {
   }
 
   const handlePresetChange = (presetId: string | null) => {
+    if (isLocked) return
     setSelectedPreset(presetId)
     if (!presetId) return
     const preset = PRESETS.find((p) => p.id === presetId)
@@ -246,6 +288,7 @@ export function App() {
   }
 
   const handleReset = () => {
+    if (isLocked) return
     const previous = input
     setInput(DEFAULT_LOAN_INPUT)
     setPrincipalText(formatPrincipalDigits(DEFAULT_LOAN_INPUT.principal))
@@ -304,6 +347,7 @@ export function App() {
   }
 
   const handleDeleteScenario = (scenario: SavedScenario) => {
+    if (isLocked) return
     setScenarios((prev) => prev.filter((item) => item.id !== scenario.id))
     toast('Đã xóa phương án đã lưu', {
       description: scenario.name,
@@ -348,6 +392,15 @@ export function App() {
                   />
                   {!isOnline ? 'Ngoại tuyến' : offlineReady ? 'Sẵn sàng offline' : 'PWA'}
                 </span>
+                {isLocked && (
+                  <span
+                    data-lock-badge
+                    className="inline-flex items-center gap-1 rounded-full border border-amber-400/90 bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-900 dark:border-amber-500/60 dark:bg-amber-950/80 dark:text-amber-200"
+                  >
+                    <HugeiconsIcon icon={SquareLock02Icon} className="size-3" />
+                    Đã khóa
+                  </span>
+                )}
               </div>
               <p className="hidden text-[11px] font-medium text-slate-600 sm:block dark:text-slate-300">
                 Tính dư nợ, lãi suất ưu đãi &amp; lịch trả góp hàng tháng
@@ -357,20 +410,45 @@ export function App() {
 
           {/* Center Primary Mode Switch: Reducing Balance vs Original Principal */}
           <div className="order-3 flex w-full justify-center md:order-2 md:w-auto">
-            <GlassTabs
-              aria-label="Phương thức tính lãi"
-              size="md"
-              value={input.method}
-              onValueChange={(val) => patchInput({ method: val as LoanMethod })}
-              options={[
-                { value: 'reducing', label: 'Dư nợ giảm dần' },
-                { value: 'flat', label: 'Dư nợ gốc' },
-              ]}
-            />
+            <div
+              data-locked-tabs={isLocked ? 'true' : 'false'}
+              inert={isLocked}
+              aria-disabled={isLocked}
+              className={isLocked ? 'cursor-not-allowed opacity-65 transition-opacity' : 'transition-opacity'}
+            >
+              <GlassTabs
+                aria-label="Phương thức tính lãi"
+                size="md"
+                value={input.method}
+                onValueChange={(val) => patchInput({ method: val as LoanMethod })}
+                options={[
+                  { value: 'reducing', label: 'Dư nợ giảm dần' },
+                  { value: 'flat', label: 'Dư nợ gốc' },
+                ]}
+              />
+            </div>
           </div>
 
-          {/* Trailing Actions: Light/Dark Theme Switcher + Help Popover + Grouped Actions + Optional PWA Install */}
+          {/* Trailing Actions: Edit Lock + Light/Dark Theme Switcher + Help Popover + Grouped Actions + Optional PWA Install */}
           <div className="order-2 flex items-center gap-2 md:order-3">
+            <GlassButton
+              id="btn-lock-toggle"
+              size="md"
+              material="tinted"
+              className={
+                isLocked
+                  ? 'bg-amber-500 text-slate-950 ring-1 ring-amber-600/80 dark:bg-amber-400 dark:text-slate-950 dark:ring-amber-300/80'
+                  : 'bg-slate-100 text-slate-900 ring-1 ring-slate-300/80 dark:bg-slate-800 dark:text-slate-100 dark:ring-slate-600'
+              }
+              icon={<HugeiconsIcon icon={isLocked ? SquareLock02Icon : SquareUnlock02Icon} />}
+              iconPosition="start"
+              aria-pressed={isLocked}
+              aria-label={isLocked ? 'Mở khóa chỉnh sửa trang' : 'Khóa trang không cho chỉnh sửa'}
+              onClick={toggleLock}
+            >
+              <span className="hidden sm:inline">{isLocked ? 'Mở khóa' : 'Khóa'}</span>
+            </GlassButton>
+
             <GlassButton
               id="btn-theme-toggle"
               size="md"
@@ -439,7 +517,11 @@ export function App() {
                 <HugeiconsIcon icon={Download04Icon} />
               </GlassButtonGroupItem>
               <GlassButtonGroupSeparator />
-              <GlassButtonGroupItem aria-label="Đặt lại thông số mặc định" onClick={handleReset}>
+              <GlassButtonGroupItem
+                aria-label="Đặt lại thông số mặc định"
+                disabled={isLocked}
+                onClick={handleReset}
+              >
                 <HugeiconsIcon icon={RotateLeft01Icon} />
               </GlassButtonGroupItem>
             </GlassButtonGroup>
@@ -466,6 +548,44 @@ export function App() {
       <main className="mx-auto grid w-full max-w-[1600px] min-h-0 grid-cols-1 gap-3 p-3 sm:p-4 lg:grid-cols-[430px_minmax(0,1fr)]">
         {/* Left Panel: Loan Inputs & 3-Column Interest Rate Controls */}
         <aside className="panel-scroll flex flex-col gap-3 rounded-[26px] border border-slate-300/80 bg-white p-3.5 shadow-sm lg:min-h-0 lg:overflow-auto dark:border-slate-700/80 dark:bg-[#0e1b28]">
+          {isLocked && (
+            <div
+              data-lock-banner
+              role="status"
+              className="flex items-center justify-between gap-2.5 rounded-2xl border border-amber-400/90 bg-amber-50 px-3.5 py-2.5 text-amber-950 shadow-xs dark:border-amber-500/60 dark:bg-amber-950/60 dark:text-amber-100"
+            >
+              <div className="flex min-w-0 items-center gap-2">
+                <span className="flex size-7 shrink-0 items-center justify-center rounded-xl bg-amber-200/90 text-amber-900 dark:bg-amber-500/25 dark:text-amber-200">
+                  <HugeiconsIcon icon={SquareLock02Icon} className="size-4" />
+                </span>
+                <div className="min-w-0">
+                  <p className="text-xs font-bold leading-tight">Trang đang khóa chỉnh sửa</p>
+                  <p className="mt-0.5 text-[11px] font-medium leading-tight text-amber-900/85 dark:text-amber-200/90">
+                    Chế độ chỉ xem — thông số được bảo vệ khỏi sửa nhầm
+                  </p>
+                </div>
+              </div>
+              <button
+                id="btn-unlock-banner"
+                type="button"
+                onClick={toggleLock}
+                className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-amber-600 px-2.5 py-1.5 text-[11px] font-bold text-white shadow-xs transition-colors hover:bg-amber-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-600 dark:bg-amber-400 dark:text-slate-950 dark:hover:bg-amber-300"
+              >
+                <HugeiconsIcon icon={SquareUnlock02Icon} className="size-3.5" />
+                Mở khóa
+              </button>
+            </div>
+          )}
+
+          {/* Editable controls wrapper: inert blocks all pointer/keyboard edits while aside remains scrollable */}
+          <div
+            data-editable-panel
+            inert={isLocked}
+            aria-disabled={isLocked}
+            className={`flex flex-col gap-3 transition-opacity ${
+              isLocked ? 'cursor-not-allowed opacity-85' : ''
+            }`}
+          >
           {/* Principal Input + Slider */}
           <div className="space-y-2.5 rounded-2xl border border-slate-300/80 bg-slate-100/90 p-3.5 dark:border-slate-700/80 dark:bg-[#132334]">
             <div className="flex items-baseline justify-between gap-2">
@@ -673,6 +793,7 @@ export function App() {
                     <button
                       type="button"
                       onClick={() => {
+                        if (isLocked) return
                         setInput(scenario.input)
                         setPrincipalText(formatPrincipalDigits(scenario.input.principal))
                         setSelectedPreset(null)
@@ -701,6 +822,7 @@ export function App() {
               </ul>
             </div>
           )}
+          </div>
         </aside>
 
         {/* Right Panel: Hero Liquid Glass Summary + Tabs for Schedule Table & Interactive Charts */}
@@ -760,6 +882,7 @@ export function App() {
               input={input}
               result={result}
               isDark={isDark}
+              isLocked={isLocked}
               onSwitchMethod={(method) => patchInput({ method })}
             />
           )}
