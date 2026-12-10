@@ -1,0 +1,195 @@
+import { useMemo, useState } from 'react'
+
+import { GlassTabs } from '@/components/liquid-glass/glass-tabs'
+import {
+  formatRate,
+  formatVND,
+  type LoanCalculationResult,
+  type MonthlyScheduleRow,
+} from '@/lib/loan-calculator'
+
+interface ScheduleTableProps {
+  result: LoanCalculationResult
+}
+
+type GroupMode = 'monthly' | 'yearly'
+
+interface YearlySummaryRow {
+  yearIndex: number
+  label: string
+  periodRange: string
+  openingBalance: number
+  avgFixedRate: number
+  avgPreferentialRate: number
+  avgPayableRate: number
+  principalPayment: number
+  interestPayment: number
+  interestSaved: number
+  totalPayment: number
+  closingBalance: number
+  hasPreferential: boolean
+}
+
+function buildYearlyRows(schedule: MonthlyScheduleRow[]): YearlySummaryRow[] {
+  const rows: YearlySummaryRow[] = []
+  for (let i = 0; i < schedule.length; i += 12) {
+    const chunk = schedule.slice(i, i + 12)
+    const first = chunk[0]
+    const last = chunk[chunk.length - 1]
+    const n = chunk.length
+    rows.push({
+      yearIndex: Math.floor(i / 12) + 1,
+      label: `Năm ${Math.floor(i / 12) + 1}`,
+      periodRange: `${first.dateLabel} – ${last.dateLabel}`,
+      openingBalance: first.openingBalance,
+      avgFixedRate: chunk.reduce((s, r) => s + r.fixedRate, 0) / n,
+      avgPreferentialRate: chunk.reduce((s, r) => s + r.preferentialRate, 0) / n,
+      avgPayableRate: chunk.reduce((s, r) => s + r.payableRate, 0) / n,
+      principalPayment: chunk.reduce((s, r) => s + r.principalPayment, 0),
+      interestPayment: chunk.reduce((s, r) => s + r.interestPayment, 0),
+      interestSaved: chunk.reduce((s, r) => s + r.interestSaved, 0),
+      totalPayment: chunk.reduce((s, r) => s + r.totalPayment, 0),
+      closingBalance: last.closingBalance,
+      hasPreferential: chunk.some((r) => r.isPreferential),
+    })
+  }
+  return rows
+}
+
+export function ScheduleTable({ result }: ScheduleTableProps) {
+  const [groupMode, setGroupMode] = useState<GroupMode>('monthly')
+
+  const yearlyRows = useMemo(() => buildYearlyRows(result.schedule), [result.schedule])
+
+  return (
+    <div className="flex min-h-[360px] flex-1 flex-col overflow-hidden rounded-2xl border border-slate-900/8 bg-white">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-slate-900/8 px-4 py-3">
+        <div>
+          <h3 className="text-sm font-semibold text-slate-900">Lịch trả nợ chi tiết</h3>
+          <p className="text-xs text-slate-500">
+            Đầy đủ dư nợ, 3 cột lãi suất (cố định · ưu đãi · phải trả) và số tiền trả mỗi kỳ
+          </p>
+        </div>
+        <GlassTabs
+          aria-label="Chế độ xem bảng lịch trả nợ"
+          size="sm"
+          value={groupMode}
+          onValueChange={(v) => setGroupMode(v as GroupMode)}
+          options={[
+            { value: 'monthly', label: `Từng tháng (${result.schedule.length})` },
+            { value: 'yearly', label: `Theo năm (${yearlyRows.length})` },
+          ]}
+        />
+      </div>
+
+      <div className="panel-scroll relative min-h-0 flex-1 overflow-auto">
+        <table className="w-full border-collapse text-right text-xs whitespace-nowrap tabular-nums">
+          <thead className="sticky top-0 z-10 bg-slate-50/95 text-[11px] font-semibold text-slate-600 backdrop-blur-sm">
+            <tr className="border-b border-slate-900/10">
+              <th className="sticky left-0 z-20 bg-slate-50/95 px-3 py-2.5 text-left">
+                {groupMode === 'monthly' ? 'Kỳ / Tháng' : 'Năm'}
+              </th>
+              <th className="px-2.5 py-2.5">Dư nợ đầu kỳ</th>
+              <th className="px-2 py-2.5 text-slate-700">LS cố định</th>
+              <th className="px-2 py-2.5 text-emerald-700">LS ưu đãi</th>
+              <th className="px-2 py-2.5 text-teal-800">LS phải trả</th>
+              <th className="px-2.5 py-2.5 text-sky-800">Tiền gốc</th>
+              <th className="px-2.5 py-2.5 text-amber-800">Tiền lãi</th>
+              <th className="px-2.5 py-2.5 font-bold text-slate-900">Tổng phải trả</th>
+              <th className="px-3 py-2.5">Dư nợ cuối kỳ</th>
+            </tr>
+          </thead>
+
+          <tbody className="divide-y divide-slate-900/6 font-mono text-[11.5px]">
+            {groupMode === 'monthly'
+              ? result.schedule.map((row) => (
+                  <tr
+                    key={row.month}
+                    className="transition-colors hover:bg-teal-50/45"
+                  >
+                    <td className="sticky left-0 bg-white px-3 py-2 text-left font-sans font-medium text-slate-800">
+                      <div className="flex items-center gap-1.5">
+                        <span className="inline-flex min-w-6 items-center justify-center rounded-md bg-slate-100 px-1 py-0.5 font-mono text-[10.5px] font-semibold text-slate-700">
+                          {row.month}
+                        </span>
+                        <span className="text-[11px] text-slate-500">{row.dateLabel}</span>
+                        {row.isPreferential && (
+                          <span
+                            title="Đang áp dụng lãi suất ưu đãi"
+                            className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500"
+                          />
+                        )}
+                      </div>
+                    </td>
+                    <td className="px-2.5 py-2 text-slate-600">{formatVND(row.openingBalance)}</td>
+                    <td className="px-2 py-2 text-slate-600">{formatRate(row.fixedRate)}</td>
+                    <td className="px-2 py-2 font-medium text-emerald-700">
+                      {row.preferentialRate > 0 ? `−${formatRate(row.preferentialRate)}` : '0%'}
+                    </td>
+                    <td className="px-2 py-2 font-semibold text-teal-800">
+                      {formatRate(row.payableRate)}
+                    </td>
+                    <td className="px-2.5 py-2 text-sky-800">{formatVND(row.principalPayment)}</td>
+                    <td className="px-2.5 py-2 text-amber-800">{formatVND(row.interestPayment)}</td>
+                    <td className="px-2.5 py-2 font-semibold text-slate-950">
+                      {formatVND(row.totalPayment)}
+                    </td>
+                    <td className="px-3 py-2 text-slate-700">{formatVND(row.closingBalance)}</td>
+                  </tr>
+                ))
+              : yearlyRows.map((row) => (
+                  <tr
+                    key={row.yearIndex}
+                    className="transition-colors hover:bg-teal-50/45"
+                  >
+                    <td className="sticky left-0 bg-white px-3 py-2 text-left font-sans font-medium text-slate-800">
+                      <div className="flex flex-col">
+                        <span className="flex items-center gap-1.5 text-xs font-semibold text-slate-900">
+                          {row.label}
+                          {row.hasPreferential && (
+                            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                          )}
+                        </span>
+                        <span className="text-[10.5px] text-slate-400">{row.periodRange}</span>
+                      </div>
+                    </td>
+                    <td className="px-2.5 py-2 text-slate-600">{formatVND(row.openingBalance)}</td>
+                    <td className="px-2 py-2 text-slate-600">{formatRate(row.avgFixedRate)}</td>
+                    <td className="px-2 py-2 font-medium text-emerald-700">
+                      {row.avgPreferentialRate > 0 ? `−${formatRate(row.avgPreferentialRate)}` : '0%'}
+                    </td>
+                    <td className="px-2 py-2 font-semibold text-teal-800">
+                      {formatRate(row.avgPayableRate)}
+                    </td>
+                    <td className="px-2.5 py-2 text-sky-800">{formatVND(row.principalPayment)}</td>
+                    <td className="px-2.5 py-2 text-amber-800">{formatVND(row.interestPayment)}</td>
+                    <td className="px-2.5 py-2 font-semibold text-slate-950">
+                      {formatVND(row.totalPayment)}
+                    </td>
+                    <td className="px-3 py-2 text-slate-700">{formatVND(row.closingBalance)}</td>
+                  </tr>
+                ))}
+          </tbody>
+
+          <tfoot className="sticky bottom-0 z-10 border-t-2 border-slate-900/12 bg-slate-50 font-mono text-[11.5px] font-semibold text-slate-900">
+            <tr>
+              <td className="sticky left-0 bg-slate-50 px-3 py-2.5 text-left font-sans font-bold">
+                Tổng cộng
+              </td>
+              <td className="px-2.5 py-2.5 text-slate-400">—</td>
+              <td className="px-2 py-2.5 text-slate-400">—</td>
+              <td className="px-2 py-2.5 text-emerald-700">
+                {result.totalInterestSaved > 0 ? `−${formatVND(result.totalInterestSaved)}` : '—'}
+              </td>
+              <td className="px-2 py-2.5 text-slate-400">—</td>
+              <td className="px-2.5 py-2.5 text-sky-900">{formatVND(result.totalPrincipal)}</td>
+              <td className="px-2.5 py-2.5 text-amber-900">{formatVND(result.totalInterest)}</td>
+              <td className="px-2.5 py-2.5 font-bold text-teal-900">{formatVND(result.totalPayable)}</td>
+              <td className="px-3 py-2.5 text-slate-500">0 ₫</td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+    </div>
+  )
+}
