@@ -1,5 +1,6 @@
 export type LoanMethod = 'reducing' | 'flat'
 export type ReducingVariant = 'equal-principal' | 'emi'
+export type DurationMode = 'months' | 'until-date'
 
 export interface AdditionalDisbursement {
   id: string
@@ -26,14 +27,22 @@ export interface LoanInput {
   preferentialRate: number
   /** Lãi suất mình phải trả thực tế (%/năm) */
   payableRate: number
-  /** Áp dụng lãi suất ưu đãi cho toàn bộ thời gian cố định */
+  /** Áp dụng lãi suất ưu đãi cho toàn bộ kỳ hạn vay */
   preferentialAllTerm: boolean
-  /** Số tháng được hưởng ưu đãi (khi preferentialAllTerm = false) */
+  /** Cách tính thời gian ưu đãi: theo số tháng hoặc theo ngày hết hạn */
+  preferentialDurationMode: DurationMode
+  /** Số tháng được hưởng ưu đãi (khi preferentialAllTerm = false & mode = 'months') */
   preferentialMonths: number
+  /** Ngày hết hạn ưu đãi lãi suất (YYYY-MM-DD, khi mode = 'until-date') */
+  preferentialEndDate: string
   /** Có chuyển sang lãi suất thả nổi sau thời gian hỗ trợ lãi suất cố định không */
   hasFloatingPhase: boolean
-  /** Số tháng hỗ trợ lãi suất cố định trước khi chuyển sang thả nổi */
+  /** Cách tính thời gian LS cố định: theo số tháng hoặc theo ngày hết hạn */
+  fixedDurationMode: DurationMode
+  /** Số tháng hỗ trợ lãi suất cố định (khi hasFloatingPhase = true & mode = 'months') */
   fixedSupportMonths: number
+  /** Ngày hết hạn lãi suất cố định (YYYY-MM-DD, khi mode = 'until-date') */
+  fixedEndDate: string
   /** Lãi suất thả nổi dự kiến sau thời gian cố định (%/năm) */
   floatingRate: number
   /** Ngày giải ngân đợt 1 (YYYY-MM-DD) */
@@ -65,6 +74,15 @@ export interface TrancheAssignment {
   outOfTerm: boolean
 }
 
+export interface PeriodRateSegment {
+  days: number
+  isFloating: boolean
+  isPreferential: boolean
+  baseRate: number
+  preferentialRate: number
+  payableRate: number
+}
+
 export interface MonthlyScheduleRow {
   month: number
   /** Ngày bắt đầu tính lãi của kỳ (dd/MM/yyyy) */
@@ -81,6 +99,8 @@ export interface MonthlyScheduleRow {
   disbursedInPeriod: number
   /** Danh sách các đợt giải ngân thêm rơi vào kỳ này */
   tranchesInPeriod: TrancheInPeriod[]
+  /** Các phân đoạn lãi suất trong kỳ (có > 1 phần tử khi ngày hết hạn rơi vào giữa kỳ) */
+  rateSegments: PeriodRateSegment[]
   openingBalance: number
   fixedRate: number
   preferentialRate: number
@@ -94,10 +114,12 @@ export interface MonthlyScheduleRow {
   cumulativePrincipal: number
   cumulativeInterest: number
   isPreferential: boolean
-  /** Kỳ đang áp dụng lãi suất thả nổi */
+  /** Kỳ đang áp dụng (hoặc có phần áp dụng) lãi suất thả nổi */
   isFloating: boolean
   /** Kỳ đầu tiên chuyển từ lãi suất cố định sang thả nổi */
   isFloatingStart: boolean
+  /** Kỳ có ngày hết hạn rơi giữa chu kỳ nên lãi suất được tách theo ngày thực tế */
+  isSplitRatePeriod: boolean
 }
 
 export interface MethodComparison {
@@ -126,9 +148,16 @@ export interface RateStage {
   toMonth: number
   isFloating: boolean
   isPreferential: boolean
+  isSplit: boolean
   baseRate: number
   preferentialRate: number
   payableRate: number
+}
+
+export interface DateWindowSummary {
+  endDateLabel: string
+  totalDaysFromDisbursement: number
+  lastCoveredPeriod: number
 }
 
 export interface LoanCalculationResult {
@@ -136,6 +165,8 @@ export interface LoanCalculationResult {
   firstPeriod: FirstPeriodInfo
   trancheAssignments: TrancheAssignment[]
   rateStages: RateStage[]
+  fixedWindowSummary: DateWindowSummary | null
+  preferentialWindowSummary: DateWindowSummary | null
   totalDisbursementCount: number
   additionalDisbursementTotal: number
   maxBalance: number
@@ -198,6 +229,15 @@ function toUtcMs(d: CalendarDate): number {
   return Date.UTC(d.year, d.month - 1, d.day)
 }
 
+function fromUtcMs(ms: number): CalendarDate {
+  const dt = new Date(ms)
+  return {
+    year: dt.getUTCFullYear(),
+    month: dt.getUTCMonth() + 1,
+    day: dt.getUTCDate(),
+  }
+}
+
 function daysBetweenRaw(start: CalendarDate, end: CalendarDate): number {
   return Math.max(0, Math.round((toUtcMs(end) - toUtcMs(start)) / MS_PER_DAY))
 }
@@ -231,6 +271,12 @@ export function toIsoDate(d: CalendarDate): string {
 }
 
 export function suggestNextDisbursementDate(baseIso: string, offsetMonths = 3): string {
+  const base = parseIsoDate(baseIso)
+  const next = addMonthsClamped(base.year, base.month, offsetMonths, base.day)
+  return toIsoDate(next)
+}
+
+export function addMonthsToIsoDate(baseIso: string, offsetMonths: number): string {
   const base = parseIsoDate(baseIso)
   const next = addMonthsClamped(base.year, base.month, offsetMonths, base.day)
   return toIsoDate(next)
@@ -277,23 +323,38 @@ function computeCoreSchedule(input: LoanInput): Omit<LoanCalculationResult, 'com
   const fixedRate = Math.max(0, Number.isFinite(input.fixedRate) ? input.fixedRate : 0)
   const payableRate = Math.max(0, Number.isFinite(input.payableRate) ? input.payableRate : 0)
   const preferentialRate = Math.max(0, Number.isFinite(input.preferentialRate) ? input.preferentialRate : 0)
+
   const hasFloatingPhase = Boolean(input.hasFloatingPhase)
   const floatingRate = Math.max(0, Number.isFinite(input.floatingRate) ? input.floatingRate : fixedRate)
-  const effectiveFixedMonths = hasFloatingPhase
-    ? Math.max(1, Math.min(termMonths, Math.round(Number.isFinite(input.fixedSupportMonths) ? input.fixedSupportMonths : 24)))
-    : termMonths
-  // Thời gian ưu đãi lãi suất hoàn toàn độc lập với thời gian cố định (có thể dài hơn hoặc ngắn hơn)
-  const effectivePreferentialMonths = input.preferentialAllTerm
-    ? termMonths
-    : Math.max(0, Math.min(termMonths, Math.round(Number.isFinite(input.preferentialMonths) ? input.preferentialMonths : 24)))
+  const fixedDurationMode: DurationMode = input.fixedDurationMode === 'until-date' ? 'until-date' : 'months'
+  const preferentialDurationMode: DurationMode =
+    input.preferentialDurationMode === 'until-date' ? 'until-date' : 'months'
 
   const disbursement = parseIsoDate(input.disbursementDate)
+  const disbursementMs = toUtcMs(disbursement)
   const safeDueDay = Math.max(1, Math.min(31, Math.round(Number.isFinite(input.monthlyDueDay) ? input.monthlyDueDay : 25)))
   const { firstDue, canShiftToNextMonth, isShifted } = resolveFirstDueDate(
     disbursement,
     safeDueDay,
     Boolean(input.shiftFirstPeriodToNextMonth),
   )
+
+  const fixedMonthsLimit = hasFloatingPhase
+    ? Math.max(1, Math.min(termMonths, Math.round(Number.isFinite(input.fixedSupportMonths) ? input.fixedSupportMonths : 24)))
+    : termMonths
+  const promoMonthsLimit = input.preferentialAllTerm
+    ? termMonths
+    : Math.max(0, Math.min(termMonths, Math.round(Number.isFinite(input.preferentialMonths) ? input.preferentialMonths : 24)))
+
+  const fixedEndDateObj = parseIsoDate(
+    input.fixedEndDate || addMonthsToIsoDate(input.disbursementDate, fixedMonthsLimit),
+  )
+  const fixedEndMs = toUtcMs(fixedEndDateObj)
+
+  const prefEndDateObj = parseIsoDate(
+    input.preferentialEndDate || addMonthsToIsoDate(input.disbursementDate, promoMonthsLimit),
+  )
+  const prefEndMs = toUtcMs(prefEndDateObj)
 
   // Pre-compute due dates for all periods
   const periodDueDates: CalendarDate[] = []
@@ -305,7 +366,7 @@ function computeCoreSchedule(input: LoanInput): Omit<LoanCalculationResult, 'com
 
   // Assign each additional disbursement to its exact period (prevDate, dueDate]
   const rawTranches = Array.isArray(input.additionalDisbursements) ? input.additionalDisbursements : []
-  const tranchesByPeriod = new Map<number, TrancheInPeriod[]>()
+  const tranchesByPeriod = new Map<number, { tranche: TrancheInPeriod; startMs: number }[]>()
   const trancheAssignments: TrancheAssignment[] = []
   let additionalDisbursementTotal = 0
 
@@ -319,6 +380,7 @@ function computeCoreSchedule(input: LoanInput): Omit<LoanCalculationResult, 'com
     let assignedPeriod: number | null = null
     let assignedDue: CalendarDate | null = null
     let interestDays = 0
+    let effectiveStartMs = dateMs
 
     for (let m = 1; m <= termMonths; m++) {
       const due = periodDueDates[m - 1]
@@ -330,6 +392,7 @@ function computeCoreSchedule(input: LoanInput): Omit<LoanCalculationResult, 'com
         assignedPeriod = m
         assignedDue = due
         const effectiveStart = m === 1 && dateMs < prevMs ? prev : parsedDate
+        effectiveStartMs = toUtcMs(effectiveStart)
         interestDays = daysBetweenRaw(effectiveStart, due)
         break
       }
@@ -340,11 +403,14 @@ function computeCoreSchedule(input: LoanInput): Omit<LoanCalculationResult, 'com
         additionalDisbursementTotal += amount
         const list = tranchesByPeriod.get(assignedPeriod) ?? []
         list.push({
-          id: raw.id,
-          label,
-          dateLabel: formatCalendarDate(parsedDate),
-          amount,
-          interestDays,
+          tranche: {
+            id: raw.id,
+            label,
+            dateLabel: formatCalendarDate(parsedDate),
+            amount,
+            interestDays,
+          },
+          startMs: effectiveStartMs,
         })
         tranchesByPeriod.set(assignedPeriod, list)
       }
@@ -383,50 +449,124 @@ function computeCoreSchedule(input: LoanInput): Omit<LoanCalculationResult, 'com
   let currentEmi = 0
   let lastEmiRate = -1
   let prevDate: CalendarDate = disbursement
+  let seenFloating = false
+  let lastFixedCoveredPeriod = 0
+  let lastPromoCoveredPeriod = 0
 
   for (let m = 1; m <= termMonths; m++) {
     const dueDate = periodDueDates[m - 1]
+    const prevMs = toUtcMs(prevDate)
+    const dueMs = toUtcMs(dueDate)
     const daysInPeriod = daysBetween(prevDate, dueDate)
     const isProratedFirstPeriod = m === 1
-    const tranchesInPeriod = tranchesByPeriod.get(m) ?? []
+    const periodTrancheEntries = tranchesByPeriod.get(m) ?? []
+    const tranchesInPeriod = periodTrancheEntries.map((e) => e.tranche)
     const disbursedInPeriod = tranchesInPeriod.reduce((sum, t) => sum + t.amount, 0)
 
-    const isFloating = hasFloatingPhase && m > effectiveFixedMonths
-    const isFloatingStart = hasFloatingPhase && m === effectiveFixedMonths + 1
-    const inPreferentialWindow = m <= effectivePreferentialMonths
-    const rowBaseRate = isFloating ? floatingRate : fixedRate
-    const rowPreferentialRate = inPreferentialWindow ? preferentialRate : 0
-    const rowPayableRate = !inPreferentialWindow
-      ? rowBaseRate
-      : isFloating
-        ? Math.max(0, Math.round((floatingRate - preferentialRate) * 100) / 100)
-        : payableRate
-    const isPreferential = inPreferentialWindow && (rowPreferentialRate > 0 || rowPayableRate !== rowBaseRate)
+    // Collect mid-period split dates if date-based expiration falls strictly inside (prevDate, dueDate)
+    const boundaries: number[] = [prevMs, dueMs]
+    if (hasFloatingPhase && fixedDurationMode === 'until-date' && fixedEndMs > prevMs && fixedEndMs < dueMs) {
+      boundaries.push(fixedEndMs)
+    }
+    if (!input.preferentialAllTerm && preferentialDurationMode === 'until-date' && prefEndMs > prevMs && prefEndMs < dueMs) {
+      boundaries.push(prefEndMs)
+    }
+    const sortedBounds = Array.from(new Set(boundaries)).sort((a, b) => a - b)
 
-    const monthlyPayableRate = rowPayableRate / 100 / 12
-    const monthlyBaseRate = rowBaseRate / 100 / 12
+    const rateSegments: PeriodRateSegment[] = []
+    let existingInterestPayable = 0
+    let existingInterestBaseLine = 0
+    let addedInterestPayable = 0
+    let addedInterestBaseLine = 0
 
     const openingBalance = balance
     const existingInterestBase =
       input.method === 'reducing' ? openingBalance : cumulativeDisbursedPrincipal
 
-    // Phần dư nợ đã có trước kỳ này
-    const existingInterestPayable = isProratedFirstPeriod
-      ? existingInterestBase * (rowPayableRate / 100) * (daysInPeriod / 365)
-      : existingInterestBase * monthlyPayableRate
-    const existingInterestBaseLine = isProratedFirstPeriod
-      ? existingInterestBase * (rowBaseRate / 100) * (daysInPeriod / 365)
-      : existingInterestBase * monthlyBaseRate
+    for (let s = 0; s < sortedBounds.length - 1; s++) {
+      const segStartMs = sortedBounds[s]
+      const segEndMs = sortedBounds[s + 1]
+      const segDays = Math.max(1, Math.round((segEndMs - segStartMs) / MS_PER_DAY))
 
-    // Phần giải ngân thêm trong kỳ tính lãi đúng theo số ngày thực tế từ ngày giải ngân đợt đó đến ngày định kỳ (/365)
-    let addedInterestPayable = 0
-    let addedInterestBaseLine = 0
-    for (const tranche of tranchesInPeriod) {
-      if (tranche.amount > 0 && tranche.interestDays > 0) {
-        addedInterestPayable += tranche.amount * (rowPayableRate / 100) * (tranche.interestDays / 365)
-        addedInterestBaseLine += tranche.amount * (rowBaseRate / 100) * (tranche.interestDays / 365)
+      const segIsFloating = hasFloatingPhase
+        ? fixedDurationMode === 'until-date'
+          ? segStartMs >= fixedEndMs
+          : m > fixedMonthsLimit
+        : false
+
+      const segInPromo = input.preferentialAllTerm
+        ? true
+        : preferentialDurationMode === 'until-date'
+          ? segStartMs < prefEndMs
+          : m <= promoMonthsLimit
+
+      const segBaseRate = segIsFloating ? floatingRate : fixedRate
+      const segPreferentialRate = segInPromo ? preferentialRate : 0
+      const segPayableRate = !segInPromo
+        ? segBaseRate
+        : segIsFloating
+          ? Math.max(0, Math.round((floatingRate - preferentialRate) * 100) / 100)
+          : payableRate
+      const segIsPreferential = segInPromo && (segPreferentialRate > 0 || segPayableRate !== segBaseRate)
+
+      rateSegments.push({
+        days: segDays,
+        isFloating: segIsFloating,
+        isPreferential: segIsPreferential,
+        baseRate: segBaseRate,
+        preferentialRate: segPreferentialRate,
+        payableRate: segPayableRate,
+      })
+
+      if (isProratedFirstPeriod) {
+        existingInterestPayable += existingInterestBase * (segPayableRate / 100) * (segDays / 365)
+        existingInterestBaseLine += existingInterestBase * (segBaseRate / 100) * (segDays / 365)
+      } else {
+        const weight = segDays / daysInPeriod
+        existingInterestPayable += existingInterestBase * (segPayableRate / 100 / 12) * weight
+        existingInterestBaseLine += existingInterestBase * (segBaseRate / 100 / 12) * weight
+      }
+
+      // Day-weighted interest for any new tranches overlapping this sub-segment
+      for (const entry of periodTrancheEntries) {
+        const overlapStart = Math.max(entry.startMs, segStartMs)
+        const overlapEnd = segEndMs
+        if (overlapEnd > overlapStart && entry.tranche.amount > 0) {
+          const overlapDays = Math.round((overlapEnd - overlapStart) / MS_PER_DAY)
+          if (overlapDays > 0) {
+            addedInterestPayable += entry.tranche.amount * (segPayableRate / 100) * (overlapDays / 365)
+            addedInterestBaseLine += entry.tranche.amount * (segBaseRate / 100) * (overlapDays / 365)
+          }
+        }
       }
     }
+
+    // Effective day-weighted rates for display in table/chart
+    const totalSegDays = Math.max(1, rateSegments.reduce((sum, seg) => sum + seg.days, 0))
+    const rowBaseRate =
+      Math.round(
+        (rateSegments.reduce((sum, seg) => sum + seg.baseRate * seg.days, 0) / totalSegDays) * 100,
+      ) / 100
+    const rowPreferentialRate =
+      Math.round(
+        (rateSegments.reduce((sum, seg) => sum + seg.preferentialRate * seg.days, 0) / totalSegDays) * 100,
+      ) / 100
+    const rowPayableRate =
+      Math.round(
+        (rateSegments.reduce((sum, seg) => sum + seg.payableRate * seg.days, 0) / totalSegDays) * 100,
+      ) / 100
+
+    const isSplitRatePeriod = rateSegments.length > 1
+    const hasAnyFloating = rateSegments.some((seg) => seg.isFloating)
+    const hasAnyFixed = rateSegments.some((seg) => !seg.isFloating)
+    const hasAnyPreferential = rateSegments.some((seg) => seg.isPreferential)
+
+    if (hasAnyFixed) lastFixedCoveredPeriod = m
+    if (hasAnyPreferential) lastPromoCoveredPeriod = m
+
+    const isFloating = hasAnyFloating
+    const isFloatingStart = hasAnyFloating && !seenFloating
+    if (hasAnyFloating) seenFloating = true
 
     const interestPayment = existingInterestPayable + addedInterestPayable
     const fixedInterestBaseline = existingInterestBaseLine + addedInterestBaseLine
@@ -436,24 +576,24 @@ function computeCoreSchedule(input: LoanInput): Omit<LoanCalculationResult, 'com
     maxBalance = Math.max(maxBalance, balanceWithAdditions)
 
     const remainingMonths = termMonths - m + 1
+    const monthlyPayableRate = rowPayableRate / 100 / 12
     let principalPayment: number
     if (m === termMonths) {
       principalPayment = balanceWithAdditions
     } else if (input.method === 'reducing' && input.reducingVariant === 'emi') {
-      if (m === 1 || disbursedInPeriod > 0) {
+      if (m === 1 || disbursedInPeriod > 0 || isSplitRatePeriod) {
         const standardPmt = calculatePmt(balanceWithAdditions, monthlyPayableRate, remainingMonths)
         const standardFullMonthInterest = balanceWithAdditions * monthlyPayableRate
         principalPayment = Math.min(balanceWithAdditions, Math.max(0, standardPmt - standardFullMonthInterest))
-        lastEmiRate = -1 // Recalculate constant EMI cleanly on the next period
+        lastEmiRate = -1
       } else {
-        if (rowPayableRate !== lastEmiRate) {
+        if (Math.abs(rowPayableRate - lastEmiRate) > 0.0001) {
           currentEmi = calculatePmt(balanceWithAdditions, monthlyPayableRate, remainingMonths)
           lastEmiRate = rowPayableRate
         }
         principalPayment = Math.min(balanceWithAdditions, Math.max(0, currentEmi - interestPayment))
       }
     } else {
-      // Gốc đều trên dư nợ còn lại (tự điều chỉnh tăng gốc hàng tháng khi có thêm đợt giải ngân)
       principalPayment = balanceWithAdditions / remainingMonths
     }
 
@@ -475,6 +615,7 @@ function computeCoreSchedule(input: LoanInput): Omit<LoanCalculationResult, 'com
       isProratedFirstPeriod,
       disbursedInPeriod,
       tranchesInPeriod,
+      rateSegments,
       openingBalance,
       fixedRate: rowBaseRate,
       preferentialRate: rowPreferentialRate,
@@ -487,9 +628,10 @@ function computeCoreSchedule(input: LoanInput): Omit<LoanCalculationResult, 'com
       closingBalance,
       cumulativePrincipal,
       cumulativeInterest,
-      isPreferential,
+      isPreferential: hasAnyPreferential,
       isFloating,
       isFloatingStart,
+      isSplitRatePeriod,
     })
 
     prevDate = dueDate
@@ -501,6 +643,8 @@ function computeCoreSchedule(input: LoanInput): Omit<LoanCalculationResult, 'com
     const prev = rateStages[rateStages.length - 1]
     if (
       prev &&
+      !prev.isSplit &&
+      !row.isSplitRatePeriod &&
       prev.isFloating === row.isFloating &&
       prev.isPreferential === row.isPreferential &&
       Math.abs(prev.baseRate - row.fixedRate) < 0.001 &&
@@ -513,12 +657,38 @@ function computeCoreSchedule(input: LoanInput): Omit<LoanCalculationResult, 'com
         toMonth: row.month,
         isFloating: row.isFloating,
         isPreferential: row.isPreferential,
+        isSplit: row.isSplitRatePeriod,
         baseRate: row.fixedRate,
         preferentialRate: row.preferentialRate,
         payableRate: row.payableRate,
       })
     }
   }
+
+  const fixedWindowSummary: DateWindowSummary | null =
+    hasFloatingPhase && fixedDurationMode === 'until-date'
+      ? {
+          endDateLabel: formatCalendarDate(fixedEndDateObj),
+          totalDaysFromDisbursement: Math.max(0, Math.round((fixedEndMs - disbursementMs) / MS_PER_DAY)),
+          lastCoveredPeriod: lastFixedCoveredPeriod,
+        }
+      : null
+
+  const preferentialWindowSummary: DateWindowSummary | null =
+    !input.preferentialAllTerm && preferentialDurationMode === 'until-date'
+      ? {
+          endDateLabel: formatCalendarDate(prefEndDateObj),
+          totalDaysFromDisbursement: Math.max(0, Math.round((prefEndMs - disbursementMs) / MS_PER_DAY)),
+          lastCoveredPeriod: lastPromoCoveredPeriod,
+        }
+      : null
+
+  const effectiveFixedMonths =
+    hasFloatingPhase && fixedDurationMode === 'until-date' ? lastFixedCoveredPeriod : fixedMonthsLimit
+  const effectivePreferentialMonths =
+    !input.preferentialAllTerm && preferentialDurationMode === 'until-date'
+      ? lastPromoCoveredPeriod
+      : promoMonthsLimit
 
   const totalPrincipal = initialPrincipal + additionalDisbursementTotal
   const totalInterest = cumulativeInterest
@@ -552,6 +722,8 @@ function computeCoreSchedule(input: LoanInput): Omit<LoanCalculationResult, 'com
     },
     trancheAssignments,
     rateStages,
+    fixedWindowSummary,
+    preferentialWindowSummary,
     totalDisbursementCount: 1 + activeAdditionalCount,
     additionalDisbursementTotal,
     maxBalance,
@@ -638,14 +810,18 @@ export function exportScheduleToCsv(input: LoanInput, result: LoanCalculationRes
 
   const floatingMetaLines = input.hasFloatingPhase
     ? [
-        `"Thời gian lãi suất cố định","${result.effectiveFixedMonths} tháng"`,
+        input.fixedDurationMode === 'until-date' && result.fixedWindowSummary
+          ? `"Thời gian lãi suất cố định","Đến ngày ${result.fixedWindowSummary.endDateLabel} (${result.fixedWindowSummary.totalDaysFromDisbursement} ngày)"`
+          : `"Thời gian lãi suất cố định","${result.effectiveFixedMonths} tháng"`,
         `"Lãi suất thả nổi sau đó (%/năm)","${input.floatingRate}"`,
       ]
     : [`"Chế độ lãi suất cố định","Cố định toàn kỳ"`]
 
   const promoMetaLine = input.preferentialAllTerm
     ? `"Thời gian ưu đãi lãi suất","Toàn kỳ (${input.termMonths} tháng)"`
-    : `"Thời gian ưu đãi lãi suất","${result.effectivePreferentialMonths} tháng"`
+    : input.preferentialDurationMode === 'until-date' && result.preferentialWindowSummary
+      ? `"Thời gian ưu đãi lãi suất","Đến ngày ${result.preferentialWindowSummary.endDateLabel} (${result.preferentialWindowSummary.totalDaysFromDisbursement} ngày)"`
+      : `"Thời gian ưu đãi lãi suất","${result.effectivePreferentialMonths} tháng"`
 
   const metaLines = [
     `"Phương thức tính lãi","${methodLabel}"`,
@@ -684,7 +860,9 @@ export function exportScheduleToCsv(input: LoanInput, result: LoanCalculationRes
   ]
 
   const rows = result.schedule.map((row) => {
-    const stageLabel = `${row.isFloating ? 'Thả nổi' : 'Cố định'}${row.isPreferential ? ' · Ưu đãi' : ''}`
+    const stageLabel = row.isSplitRatePeriod
+      ? `Chuyển tiếp (${row.rateSegments.map((s) => `${s.days}d:${s.payableRate}%`).join(' + ')})`
+      : `${row.isFloating ? 'Thả nổi' : 'Cố định'}${row.isPreferential ? ' · Ưu đãi' : ''}`
     return [
       row.month,
       row.dueDateLabel,
@@ -711,6 +889,8 @@ export function getDefaultDisbursementDate(): string {
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
 }
 
+const DEFAULT_DISBURSEMENT = getDefaultDisbursementDate()
+
 export const DEFAULT_LOAN_INPUT: LoanInput = {
   principal: 1_500_000_000,
   termMonths: 120,
@@ -720,12 +900,18 @@ export const DEFAULT_LOAN_INPUT: LoanInput = {
   preferentialRate: 3.0,
   payableRate: 7.5,
   preferentialAllTerm: true,
+  preferentialDurationMode: 'months',
   preferentialMonths: 24,
+  preferentialEndDate: addMonthsToIsoDate(DEFAULT_DISBURSEMENT, 24),
   hasFloatingPhase: false,
+  fixedDurationMode: 'months',
   fixedSupportMonths: 24,
+  fixedEndDate: addMonthsToIsoDate(DEFAULT_DISBURSEMENT, 24),
   floatingRate: 12.5,
-  disbursementDate: getDefaultDisbursementDate(),
+  disbursementDate: DEFAULT_DISBURSEMENT,
   monthlyDueDay: 25,
   shiftFirstPeriodToNextMonth: false,
   additionalDisbursements: [],
 }
+
+export { fromUtcMs }

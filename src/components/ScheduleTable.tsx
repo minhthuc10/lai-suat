@@ -171,13 +171,29 @@ export function ScheduleTable({ result }: ScheduleTableProps) {
                           )}
                           {row.isFloatingStart && (
                             <span
-                              title="Bắt đầu áp dụng lãi suất thả nổi"
+                              title={
+                                row.isSplitRatePeriod
+                                  ? `Tách theo ngày: ${row.rateSegments
+                                      .map((s) => `${s.days}d × ${formatRate(s.payableRate)}`)
+                                      .join(' + ')}`
+                                  : 'Bắt đầu áp dụng lãi suất thả nổi'
+                              }
                               className="rounded bg-amber-600/15 px-1.5 py-0.5 text-[10px] font-bold text-amber-900 dark:bg-amber-400/20 dark:text-amber-200"
                             >
                               Thả nổi
                             </span>
                           )}
-                          {row.isPreferential && !hasNewTranche && !row.isFloatingStart && (
+                          {row.isSplitRatePeriod && !row.isFloatingStart && (
+                            <span
+                              title={`Tách theo ngày: ${row.rateSegments
+                                .map((s) => `${s.days}d × ${formatRate(s.payableRate)}`)
+                                .join(' + ')}`}
+                              className="rounded bg-sky-600/15 px-1.5 py-0.5 text-[10px] font-bold text-sky-900 dark:bg-sky-400/20 dark:text-sky-200"
+                            >
+                              Tách ngày
+                            </span>
+                          )}
+                          {row.isPreferential && !hasNewTranche && !row.isFloatingStart && !row.isSplitRatePeriod && (
                             <span
                               title="Đang áp dụng lãi suất ưu đãi"
                               className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-600 dark:bg-emerald-400"
@@ -222,6 +238,11 @@ export function ScheduleTable({ result }: ScheduleTableProps) {
                             ? 'font-semibold text-amber-800 dark:text-amber-300'
                             : 'text-slate-700 dark:text-slate-300'
                         }`}
+                        title={
+                          row.isSplitRatePeriod
+                            ? row.rateSegments.map((s) => `${s.days}d × ${formatRate(s.baseRate)}`).join(' + ')
+                            : undefined
+                        }
                       >
                         {formatRate(row.fixedRate)}
                       </td>
@@ -234,6 +255,11 @@ export function ScheduleTable({ result }: ScheduleTableProps) {
                             ? 'text-amber-800 dark:text-amber-300'
                             : 'text-teal-900 dark:text-teal-300'
                         }`}
+                        title={
+                          row.isSplitRatePeriod
+                            ? row.rateSegments.map((s) => `${s.days}d × ${formatRate(s.payableRate)}`).join(' + ')
+                            : undefined
+                        }
                       >
                         {formatRate(row.payableRate)}
                       </td>

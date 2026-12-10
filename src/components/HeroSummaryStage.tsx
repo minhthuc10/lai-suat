@@ -78,7 +78,10 @@ export function HeroSummaryStage({ input, result, isDark }: HeroSummaryStageProp
           {input.hasFloatingPhase && result.floatingStartMonth !== null ? (
             <>
               Cố định <strong className="font-semibold text-white">{formatRate(input.payableRate)}</strong> (
-              {result.effectiveFixedMonths}th) → Thả nổi{' '}
+              {result.fixedWindowSummary
+                ? `đến ${result.fixedWindowSummary.endDateLabel}`
+                : `${result.effectiveFixedMonths}th`}
+              ) → Thả nổi{' '}
               <strong className="font-semibold text-amber-200">
                 {formatRate(result.firstFloatingPayableRate ?? input.floatingRate)}/năm
               </strong>
