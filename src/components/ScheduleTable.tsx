@@ -29,6 +29,7 @@ interface YearlySummaryRow {
   totalPayment: number
   closingBalance: number
   hasPreferential: boolean
+  hasFloating: boolean
 }
 
 function buildYearlyRows(schedule: MonthlyScheduleRow[]): YearlySummaryRow[] {
@@ -53,6 +54,7 @@ function buildYearlyRows(schedule: MonthlyScheduleRow[]): YearlySummaryRow[] {
       totalPayment: chunk.reduce((s, r) => s + r.totalPayment, 0),
       closingBalance: last.closingBalance,
       hasPreferential: chunk.some((r) => r.isPreferential),
+      hasFloating: chunk.some((r) => r.isFloating),
     })
   }
   return rows
@@ -74,6 +76,11 @@ export function ScheduleTable({ result }: ScheduleTableProps) {
             {hasAdditionalDisbursements && (
               <span className="ml-1.5 font-semibold text-teal-800 dark:text-teal-300">
                 · {result.totalDisbursementCount} đợt giải ngân
+              </span>
+            )}
+            {result.floatingStartMonth !== null && (
+              <span className="ml-1.5 font-semibold text-amber-800 dark:text-amber-300">
+                · Thả nổi từ kỳ {result.floatingStartMonth}
               </span>
             )}
           </p>
@@ -102,7 +109,9 @@ export function ScheduleTable({ result }: ScheduleTableProps) {
               {hasAdditionalDisbursements && (
                 <th className="px-2.5 py-2.5 text-teal-900 dark:text-teal-300">Giải ngân thêm</th>
               )}
-              <th className="px-2 py-2.5 text-slate-800 dark:text-slate-200">LS cố định</th>
+              <th className="px-2 py-2.5 text-slate-800 dark:text-slate-200">
+                {result.floatingStartMonth !== null ? 'LS gốc / TN' : 'LS cố định'}
+              </th>
               <th className="px-2 py-2.5 text-emerald-800 dark:text-emerald-300">LS ưu đãi</th>
               <th className="px-2 py-2.5 text-teal-900 dark:text-teal-300">LS phải trả</th>
               <th className="px-2.5 py-2.5 text-sky-900 dark:text-sky-300">Tiền gốc</th>
@@ -118,11 +127,13 @@ export function ScheduleTable({ result }: ScheduleTableProps) {
                   const hasNewTranche = row.disbursedInPeriod > 0
                   const stripeBg = hasNewTranche
                     ? 'bg-emerald-50/85 dark:bg-emerald-950/35'
-                    : row.isProratedFirstPeriod
-                      ? 'bg-teal-50/75 dark:bg-teal-950/35'
-                      : idx % 2 === 1
-                        ? 'bg-slate-50/90 dark:bg-[#122232]'
-                        : 'bg-white dark:bg-[#0e1b28]'
+                    : row.isFloatingStart
+                      ? 'bg-amber-50/85 dark:bg-amber-950/35'
+                      : row.isProratedFirstPeriod
+                        ? 'bg-teal-50/75 dark:bg-teal-950/35'
+                        : idx % 2 === 1
+                          ? 'bg-slate-50/90 dark:bg-[#122232]'
+                          : 'bg-white dark:bg-[#0e1b28]'
                   return (
                     <tr
                       key={row.month}
@@ -136,9 +147,11 @@ export function ScheduleTable({ result }: ScheduleTableProps) {
                             className={`inline-flex min-w-6 items-center justify-center rounded-md px-1 py-0.5 font-mono text-[10.5px] font-bold ${
                               hasNewTranche
                                 ? 'bg-emerald-700 text-white dark:bg-emerald-400 dark:text-slate-950'
-                                : row.isProratedFirstPeriod
-                                  ? 'bg-teal-700 text-white dark:bg-teal-400 dark:text-slate-950'
-                                  : 'bg-slate-200/90 text-slate-800 dark:bg-slate-700/80 dark:text-slate-100'
+                                : row.isFloatingStart
+                                  ? 'bg-amber-600 text-white dark:bg-amber-400 dark:text-slate-950'
+                                  : row.isProratedFirstPeriod
+                                    ? 'bg-teal-700 text-white dark:bg-teal-400 dark:text-slate-950'
+                                    : 'bg-slate-200/90 text-slate-800 dark:bg-slate-700/80 dark:text-slate-100'
                             }`}
                           >
                             {row.month}
@@ -156,7 +169,15 @@ export function ScheduleTable({ result }: ScheduleTableProps) {
                               {row.tranchesInPeriod.map((t) => t.label).join(', ')}
                             </span>
                           )}
-                          {row.isPreferential && !hasNewTranche && (
+                          {row.isFloatingStart && (
+                            <span
+                              title="Bắt đầu áp dụng lãi suất thả nổi"
+                              className="rounded bg-amber-600/15 px-1.5 py-0.5 text-[10px] font-bold text-amber-900 dark:bg-amber-400/20 dark:text-amber-200"
+                            >
+                              Thả nổi
+                            </span>
+                          )}
+                          {row.isPreferential && !hasNewTranche && !row.isFloatingStart && (
                             <span
                               title="Đang áp dụng lãi suất ưu đãi"
                               className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-600 dark:bg-emerald-400"
@@ -195,13 +216,25 @@ export function ScheduleTable({ result }: ScheduleTableProps) {
                           {hasNewTranche ? `+${formatVND(row.disbursedInPeriod)}` : '—'}
                         </td>
                       )}
-                      <td className="px-2 py-2 text-slate-700 dark:text-slate-300">
+                      <td
+                        className={`px-2 py-2 ${
+                          row.isFloating
+                            ? 'font-semibold text-amber-800 dark:text-amber-300'
+                            : 'text-slate-700 dark:text-slate-300'
+                        }`}
+                      >
                         {formatRate(row.fixedRate)}
                       </td>
                       <td className="px-2 py-2 font-semibold text-emerald-800 dark:text-emerald-300">
                         {row.preferentialRate > 0 ? `−${formatRate(row.preferentialRate)}` : '0%'}
                       </td>
-                      <td className="px-2 py-2 font-bold text-teal-900 dark:text-teal-300">
+                      <td
+                        className={`px-2 py-2 font-bold ${
+                          row.isFloating
+                            ? 'text-amber-800 dark:text-amber-300'
+                            : 'text-teal-900 dark:text-teal-300'
+                        }`}
+                      >
                         {formatRate(row.payableRate)}
                       </td>
                       <td className="px-2.5 py-2 font-medium text-sky-900 dark:text-sky-300">
@@ -236,7 +269,12 @@ export function ScheduleTable({ result }: ScheduleTableProps) {
                         <div className="flex flex-col">
                           <span className="flex items-center gap-1.5 text-xs font-bold text-slate-950 dark:text-white">
                             {row.label}
-                            {row.hasPreferential && (
+                            {row.hasFloating && (
+                              <span className="rounded bg-amber-600/15 px-1.5 py-0.5 text-[9.5px] font-bold text-amber-900 dark:bg-amber-400/20 dark:text-amber-200">
+                                Thả nổi
+                              </span>
+                            )}
+                            {row.hasPreferential && !row.hasFloating && (
                               <span className="h-1.5 w-1.5 rounded-full bg-emerald-600 dark:bg-emerald-400" />
                             )}
                           </span>
@@ -259,13 +297,25 @@ export function ScheduleTable({ result }: ScheduleTableProps) {
                           {hasNewTranche ? `+${formatVND(row.disbursedInPeriod)}` : '—'}
                         </td>
                       )}
-                      <td className="px-2 py-2 text-slate-700 dark:text-slate-300">
+                      <td
+                        className={`px-2 py-2 ${
+                          row.hasFloating
+                            ? 'font-semibold text-amber-800 dark:text-amber-300'
+                            : 'text-slate-700 dark:text-slate-300'
+                        }`}
+                      >
                         {formatRate(row.avgFixedRate)}
                       </td>
                       <td className="px-2 py-2 font-semibold text-emerald-800 dark:text-emerald-300">
                         {row.avgPreferentialRate > 0 ? `−${formatRate(row.avgPreferentialRate)}` : '0%'}
                       </td>
-                      <td className="px-2 py-2 font-bold text-teal-900 dark:text-teal-300">
+                      <td
+                        className={`px-2 py-2 font-bold ${
+                          row.hasFloating
+                            ? 'text-amber-800 dark:text-amber-300'
+                            : 'text-teal-900 dark:text-teal-300'
+                        }`}
+                      >
                         {formatRate(row.avgPayableRate)}
                       </td>
                       <td className="px-2.5 py-2 font-medium text-sky-900 dark:text-sky-300">

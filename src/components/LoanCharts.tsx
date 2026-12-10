@@ -26,6 +26,7 @@ interface ChartBucket {
   disbursed: number
   closingBalance: number
   payableRate: number
+  hasFloating: boolean
 }
 
 export function LoanCharts({ input, result, isDark, onSwitchMethod }: LoanChartsProps) {
@@ -43,6 +44,7 @@ export function LoanCharts({ input, result, isDark, onSwitchMethod }: LoanCharts
         disbursed: r.disbursedInPeriod,
         closingBalance: r.closingBalance,
         payableRate: r.payableRate,
+        hasFloating: r.isFloating,
       }))
     }
     const yearly: ChartBucket[] = []
@@ -59,6 +61,7 @@ export function LoanCharts({ input, result, isDark, onSwitchMethod }: LoanCharts
         disbursed: chunk.reduce((s, r) => s + r.disbursedInPeriod, 0),
         closingBalance: last.closingBalance,
         payableRate: chunk.reduce((s, r) => s + r.payableRate, 0) / chunk.length,
+        hasFloating: chunk.some((r) => r.isFloating),
       })
     }
     return yearly
@@ -144,8 +147,15 @@ export function LoanCharts({ input, result, isDark, onSwitchMethod }: LoanCharts
                 <span className="font-medium text-slate-600 dark:text-slate-300">
                   ({activeBucket.subLabel})
                 </span>
-                <span className="rounded-md bg-teal-700/15 px-1.5 py-0.5 font-mono text-[11px] font-bold text-teal-900 dark:bg-teal-400/20 dark:text-teal-200">
+                <span
+                  className={`rounded-md px-1.5 py-0.5 font-mono text-[11px] font-bold ${
+                    activeBucket.hasFloating
+                      ? 'bg-amber-600/15 text-amber-900 dark:bg-amber-400/20 dark:text-amber-200'
+                      : 'bg-teal-700/15 text-teal-900 dark:bg-teal-400/20 dark:text-teal-200'
+                  }`}
+                >
                   {formatRate(activeBucket.payableRate)}
+                  {activeBucket.hasFloating ? ' · Thả nổi' : ''}
                 </span>
               </div>
               <div className="flex flex-wrap items-center gap-3 font-mono text-[11px] font-semibold">

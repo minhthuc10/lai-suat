@@ -75,11 +75,21 @@ export function HeroSummaryStage({ input, result, isDark }: HeroSummaryStageProp
             : 'Dư nợ gốc · Lãi phẳng trên dư nợ ban đầu'}
         </span>
         <span className="tabular-nums text-white/95">
-          LS phải trả: <strong className="font-semibold text-white">{formatRate(input.payableRate)}/năm</strong>
-          {input.preferentialRate > 0 && (
-            <span className="ml-1.5 font-semibold text-emerald-200">
-              (Ưu đãi −{formatRate(input.preferentialRate)})
-            </span>
+          {input.hasFloatingPhase && result.floatingStartMonth !== null ? (
+            <>
+              Cố định <strong className="font-semibold text-white">{formatRate(input.payableRate)}</strong> (
+              {result.effectiveFixedMonths}th) → Thả nổi{' '}
+              <strong className="font-semibold text-amber-200">{formatRate(input.floatingRate)}/năm</strong>
+            </>
+          ) : (
+            <>
+              LS phải trả: <strong className="font-semibold text-white">{formatRate(input.payableRate)}/năm</strong>
+              {input.preferentialRate > 0 && (
+                <span className="ml-1.5 font-semibold text-emerald-200">
+                  (Ưu đãi −{formatRate(input.preferentialRate)})
+                </span>
+              )}
+            </>
           )}
         </span>
       </div>
@@ -105,7 +115,14 @@ export function HeroSummaryStage({ input, result, isDark }: HeroSummaryStageProp
             {formatVND(result.firstMonthPayment)}
           </p>
           <div className="mt-2.5 flex items-center justify-between gap-1.5 border-t border-slate-900/12 pt-2 text-[11px] font-medium whitespace-nowrap text-slate-700 tabular-nums dark:border-white/15 dark:text-slate-200">
-            {isConstantMonthly ? (
+            {result.floatingStartMonth !== null && result.firstFloatingPayment !== null ? (
+              <>
+                <span>Kỳ 2: {formatVNDCompact(result.secondMonthPayment)}</span>
+                <span className="font-bold text-amber-800 dark:text-amber-300">
+                  Kỳ {result.floatingStartMonth}: {formatVNDCompact(result.firstFloatingPayment)}
+                </span>
+              </>
+            ) : isConstantMonthly ? (
               <>
                 <span>Từ kỳ 2: {formatVNDCompact(result.secondMonthPayment)}</span>
                 <span className="font-semibold text-slate-900 dark:text-white">{input.termMonths} kỳ</span>

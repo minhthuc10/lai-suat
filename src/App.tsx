@@ -89,17 +89,19 @@ const PRESETS: LoanPreset[] = [
   },
   {
     id: 'apartment-2.5b',
-    label: 'Căn hộ · 2,5 tỷ · 20 năm · Ưu đãi 24 tháng',
+    label: 'Căn hộ · 2,5 tỷ · Cố định 24th → Thả nổi 12,5%',
     input: {
       principal: 2_500_000_000,
       termMonths: 240,
       method: 'reducing',
       reducingVariant: 'equal-principal',
-      fixedRate: 11.0,
-      preferentialRate: 4.5,
+      fixedRate: 10.5,
+      preferentialRate: 4.0,
       payableRate: 6.5,
-      preferentialAllTerm: false,
-      preferentialMonths: 24,
+      preferentialAllTerm: true,
+      hasFloatingPhase: true,
+      fixedSupportMonths: 24,
+      floatingRate: 12.5,
     },
   },
   {
@@ -405,15 +407,15 @@ export function App() {
                     </p>
                   </div>
                   <div className="rounded-xl bg-black/8 p-2.5 dark:bg-white/10">
-                    <p className="font-bold">2. Dư nợ giảm dần (từ kỳ 2)</p>
+                    <p className="font-bold">2. Hỗ trợ LS cố định → Thả nổi</p>
                     <p className="mt-0.5 opacity-90">
-                      Tiền lãi mỗi tháng = <strong>Dư nợ đầu kỳ</strong> × (LS phải trả / 12). Dư nợ giảm dần sau mỗi kỳ nên tiền lãi giảm theo.
+                      Trong số tháng hỗ trợ cố định, áp dụng <strong>LS cố định − LS ưu đãi</strong>; hết thời gian hỗ trợ sẽ chuyển sang <strong>LS thả nổi</strong> và tự tính lại số tiền trả hàng tháng.
                     </p>
                   </div>
                   <div className="rounded-xl bg-black/8 p-2.5 dark:bg-white/10">
-                    <p className="font-bold">3. Dư nợ gốc (Lãi phẳng)</p>
+                    <p className="font-bold">3. Dư nợ giảm dần vs Dư nợ gốc</p>
                     <p className="mt-0.5 opacity-90">
-                      Tiền lãi tính cố định trên <strong>Tổng gốc đã giải ngân</strong> × (LS phải trả / 12).
+                      <strong>Dư nợ giảm dần</strong> tính lãi trên dư nợ đầu kỳ; <strong>Dư nợ gốc</strong> tính lãi cố định trên tổng gốc đã giải ngân.
                     </p>
                   </div>
                 </div>
@@ -527,10 +529,10 @@ export function App() {
             </div>
           </div>
 
-          {/* 3-Column Interest Rate Section (Fixed, Preferential, Payable) — prominent above the fold */}
+          {/* 3-Column Interest Rate Section (Fixed, Preferential, Payable + Fixed-Support -> Floating) */}
           <RateInputSection
             input={input}
-            totalInterestSaved={result.totalInterestSaved}
+            result={result}
             isDark={isDark}
             onChange={patchInput}
           />
